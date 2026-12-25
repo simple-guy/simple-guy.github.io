@@ -1,4 +1,4 @@
-const CACHE_NAME = 'frost-v8';
+const CACHE_NAME = 'frost-v9';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {

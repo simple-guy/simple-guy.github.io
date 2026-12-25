@@ -168,23 +168,40 @@
     display: block; font-size: 0.78rem; color: var(--text-muted);
     margin-bottom: 4px; font-weight: 600; text-transform: uppercase;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    line-height: 1.4;
   }
+  /* Unified input height across types (fixes layout shift on time/number) */
   input, select {
     width: 100%; background: var(--bg); border: 1px solid var(--border);
-    color: var(--text); border-radius: 10px; padding: 12px;
+    color: var(--text); border-radius: 10px;
+    padding: 0 12px;
     font-size: 1.15rem; font-weight: 700;
     font-family: ui-monospace, monospace; outline: none;
+    height: 48px;
+    line-height: 46px;
+    box-sizing: border-box;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input[type="time"], input[type="number"], input[type="tel"] {
+    height: 48px;
+    line-height: 46px;
+    padding: 0 12px;
+  }
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    opacity: 0.7;
   }
   input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
-  input.call-input { font-size: 1.45rem; letter-spacing: 1px; text-transform: uppercase; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+  input.call-input { font-size: 1.45rem; letter-spacing: 1px; text-transform: uppercase; line-height: normal; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: stretch; }
   .grid-3 { display: grid; grid-template-columns: 1.1fr 1.2fr 0.9fr; gap: 8px; }
-  .input-with-btn { display: flex; gap: 6px; align-items: stretch; }
-  .input-with-btn input { flex: 1; min-width: 0; }
+  .input-with-btn { display: flex; gap: 6px; align-items: stretch; height: 48px; }
+  .input-with-btn input { flex: 1; min-width: 0; height: 48px; }
   .btn-gps {
     background: var(--surface-2); border: 1px solid var(--accent);
     color: var(--accent); border-radius: 10px; padding: 0 12px;
     font-weight: 800; font-size: 0.9rem; cursor: pointer; white-space: nowrap;
+    height: 48px; box-sizing: border-box;
   }
   .btn-gps:active { background: var(--accent); color: #06101d; }
   .gps-status { font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; min-height: 16px; }
@@ -341,7 +358,6 @@
 </div>
 
 <div id="tab-export" class="panel">
-  <!-- Block 1: Contest -->
   <div class="card">
     <div class="card-title">Соревнование</div>
     <div class="field">
@@ -374,7 +390,6 @@
     </div>
   </div>
 
-  <!-- Block 2: Personal -->
   <div class="card">
     <div class="card-title" data-i18n="personal_settings">Личные настройки</div>
     <div class="field">
@@ -405,14 +420,12 @@
     </div>
   </div>
 
-  <!-- Block 3: Club DB -->
   <div class="card">
     <div class="card-title" data-i18n="club_db_title">База клубных номеров</div>
     <button type="button" class="btn-secondary" id="reloadClubDbBtn" onclick="reloadMembersDatabase()" style="margin-bottom: 0;">🔄 Обновить базу участников</button>
     <div class="club-db-info" id="clubDbInfo">—</div>
   </div>
 
-  <!-- Block 4: Export -->
   <div class="card">
     <div class="card-title" data-i18n="export_title">Экспорт / Импорт</div>
     <button type="button" class="btn-primary" style="background: var(--accent); color: #051324; margin-bottom: 10px;" onclick="exportCabrillo()" data-i18n="download_cabrillo">СКАЧАТЬ CABRILLO (.cbr)</button>
@@ -422,7 +435,6 @@
     <button type="button" class="btn-secondary" onclick="importJson()" data-i18n="import_backup">ИМПОРТ ИЗ JSON</button>
   </div>
 
-  <!-- Block 5: Clear -->
   <div class="card">
     <button type="button" class="btn-secondary btn-danger" onclick="clearAllLogs()" data-i18n="clear_log" style="margin-bottom: 0;">ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ</button>
   </div>
@@ -437,7 +449,7 @@
 </div>
 
 <script>
-const APP_VERSION = 8;
+const APP_VERSION = 9;
 const STORAGE_LOG = 'frost_logs_v1';
 const STORAGE_CFG = 'frost_cfg_v1';
 const STORAGE_CLUB_DB = 'frost_club_db_v1';
@@ -621,11 +633,9 @@ function parseMembersText(text) {
   return result;
 }
 
-// Look up callsign in DB. Strips /suffix. Exact match only.
 function lookupClubNumber(callsign) {
   if (!callsign) return null;
   const upper = callsign.toUpperCase();
-  // Try base call (before first /)
   const slashIdx = upper.indexOf('/');
   const baseCall = slashIdx > 0 ? upper.substring(0, slashIdx) : upper;
   return clubDatabase[baseCall] || null;
@@ -722,7 +732,6 @@ function init() {
     }
   } catch (e) {}
 
-  // Normalize /P based on category
   let callVal = cfg.call || '';
   if (cfg.cat === 'FIELD' && callVal && !callVal.endsWith('/P')) callVal += '/P';
   else if (cfg.cat === 'HOME') { while (callVal.endsWith('/P')) callVal = callVal.slice(0, -2); }
@@ -801,33 +810,59 @@ function showUpdateBanner() {
 }
 
 function applyUpdate() {
-  if (pendingWorker) {
-    pendingWorker.postMessage({ type: 'SKIP_WAITING' });
-  } else {
-    window.location.reload();
-  }
+  if (pendingWorker) pendingWorker.postMessage({ type: 'SKIP_WAITING' });
+  else window.location.reload();
 }
 
-// ---------- Long-press freq buttons ----------
+// ---------- Long-press freq buttons with acceleration ----------
 function attachLongPress(btn, direction) {
   let holdTimer = null, repeatTimer = null, fired = false, pointerId = null;
-  const stop = () => { clearTimeout(holdTimer); clearInterval(repeatTimer); holdTimer = null; repeatTimer = null; btn.classList.remove('pressing'); };
+  let startTime = 0;
+
+  const initialInterval = () => currentMode === 'SSB' ? 220 : 120;
+  const minInterval = () => currentMode === 'SSB' ? 60 : 30;
+  const RAMP_MS = 3000;
+
+  const stop = () => {
+    clearTimeout(holdTimer);
+    clearTimeout(repeatTimer);
+    holdTimer = null;
+    repeatTimer = null;
+    btn.classList.remove('pressing');
+  };
+
+  const tick = () => {
+    stepFreq(direction);
+    const elapsed = Date.now() - startTime;
+    const progress = Math.min(1, elapsed / RAMP_MS);
+    const init = initialInterval();
+    const min = minInterval();
+    const currentInterval = init - (init - min) * progress;
+    repeatTimer = setTimeout(tick, currentInterval);
+  };
+
   const start = (e) => {
-    e.preventDefault(); fired = false; pointerId = e.pointerId;
+    e.preventDefault();
+    fired = false;
+    pointerId = e.pointerId;
     try { btn.setPointerCapture(e.pointerId); } catch (_) {}
     btn.classList.add('pressing');
     holdTimer = setTimeout(() => {
-      fired = true; if (navigator.vibrate) navigator.vibrate(15);
+      fired = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      startTime = Date.now();
       stepFreq(direction);
-      repeatTimer = setInterval(() => stepFreq(direction), currentMode === 'SSB' ? 180 : 90);
+      repeatTimer = setTimeout(tick, initialInterval());
     }, 400);
   };
+
   const end = (e) => {
     if (pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId) return;
     stop();
     if (!fired) stepFreq(direction);
     pointerId = null;
   };
+
   btn.addEventListener('pointerdown', start);
   btn.addEventListener('pointerup', end);
   btn.addEventListener('pointercancel', end);
@@ -930,15 +965,10 @@ function onCfgCallInput() {
   const input = document.getElementById('cfgCall');
   const filtered = filterCallInput(input.value);
   if (input.value !== filtered) input.value = filtered;
-  // Auto-update cfgNum from club DB (only when callsign has at least 3 chars)
-  if (filtered.length >= 3) {
+  // Same mechanism as QSO screen: always update num from DB lookup
+  if (filtered) {
     const dbNum = lookupClubNumber(filtered);
-    const numInput = document.getElementById('cfgNum');
-    if (dbNum) {
-      numInput.value = dbNum;
-    } else if (!numInput.value || numInput.value === 'NM') {
-      numInput.value = 'NM';
-    }
+    document.getElementById('cfgNum').value = dbNum || 'NM';
   }
   saveSettings();
 }
@@ -1148,7 +1178,6 @@ function onCallInput() {
   const numInput = document.getElementById('rxNum');
   if (!call) { statusEl.textContent = ''; return; }
 
-  // Update number field always when callsign changes
   const dbNum = lookupClubNumber(call);
   const prevWithCall = logs.filter(q => q.rxCall === call);
   if (dbNum) {
@@ -1159,7 +1188,6 @@ function onCallInput() {
     numInput.value = 'NM';
   }
 
-  // Dupe check
   const myL = getCurrentTxLetter();
   const exactDupe = prevWithCall.find(q => q.txLetter === myL && q.rxLetter === currentRxLetter);
   if (exactDupe) {
