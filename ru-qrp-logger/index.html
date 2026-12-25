@@ -80,8 +80,7 @@
     -webkit-user-select: none; user-select: none;
     -webkit-touch-callout: none;
   }
-  .freq-step-btn:active,
-  .freq-step-btn.pressing {
+  .freq-step-btn:active, .freq-step-btn.pressing {
     background: var(--accent); color: #06101d; border-color: var(--accent);
   }
   .freq-band-badge {
@@ -158,10 +157,17 @@
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 12px; padding: 12px; margin-bottom: 12px;
   }
+  .card-title {
+    font-weight: 800; font-size: 0.82rem; text-transform: uppercase;
+    color: var(--frost); letter-spacing: 0.6px;
+    margin-bottom: 12px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
   .field { margin-bottom: 10px; }
   .field label {
     display: block; font-size: 0.78rem; color: var(--text-muted);
     margin-bottom: 4px; font-weight: 600; text-transform: uppercase;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   input, select {
     width: 100%; background: var(--bg); border: 1px solid var(--border);
@@ -171,7 +177,7 @@
   }
   input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
   input.call-input { font-size: 1.45rem; letter-spacing: 1px; text-transform: uppercase; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
   .grid-3 { display: grid; grid-template-columns: 1.1fr 1.2fr 0.9fr; gap: 8px; }
   .input-with-btn { display: flex; gap: 6px; align-items: stretch; }
   .input-with-btn input { flex: 1; min-width: 0; }
@@ -232,9 +238,32 @@
   .stat-num { font-size: 1.5rem; font-weight: 800; color: var(--frost); font-family: ui-monospace, monospace; }
   .stat-lbl { font-size: 0.78rem; color: var(--text-muted); }
   .hint { font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; }
+  .club-db-info {
+    font-size: 0.85rem; color: var(--text-muted); margin-top: 8px;
+    padding: 10px 12px; background: var(--bg); border-radius: 8px;
+    border: 1px solid var(--border); line-height: 1.5;
+  }
+  .club-db-info b { color: var(--frost); font-family: ui-monospace, monospace; }
+  .update-banner {
+    position: fixed; top: 0; left: 0; right: 0;
+    background: var(--accent); color: #06101d;
+    padding: 10px 15px; display: flex; justify-content: space-between;
+    align-items: center; z-index: 200; font-weight: 700; font-size: 0.9rem;
+    box-shadow: 0 2px 12px rgba(56, 189, 248, 0.4);
+  }
+  .update-banner button {
+    background: #06101d; color: var(--accent); border: none;
+    padding: 8px 16px; border-radius: 6px; font-weight: 800;
+    cursor: pointer; font-size: 0.85rem; margin-left: 10px;
+  }
 </style>
 </head>
 <body>
+
+<div id="updateBanner" class="update-banner" style="display:none">
+  <span>🔄 Доступна новая версия</span>
+  <button onclick="applyUpdate()">Обновить</button>
+</div>
 
 <header>
   <div class="brand" id="brandLogo">❄️ FROST</div>
@@ -312,7 +341,9 @@
 </div>
 
 <div id="tab-export" class="panel">
+  <!-- Block 1: Contest -->
   <div class="card">
+    <div class="card-title">Соревнование</div>
     <div class="field">
       <label data-i18n="contest_mode">Соревнование</label>
       <select id="cfgContestMode" onchange="saveSettings()">
@@ -320,8 +351,34 @@
         <option value="FIELD" data-i18n="mode_field">FIELD (Русское Поле)</option>
       </select>
     </div>
+    <div class="grid-2">
+      <div class="field"><label data-i18n="start_utc">Начало, UTC</label><input type="time" id="cfgStartUtc" value="08:00" onchange="saveSettings()"></div>
+      <div class="field"><label data-i18n="duration">Длительность, ч</label><input type="number" id="cfgDurHours" value="3" min="1" max="24" step="1" onchange="saveSettings()"></div>
+    </div>
+    <div class="grid-2">
+      <div class="field"><label data-i18n="temp">Температура (°C)</label><input type="number" id="cfgTemp" value="-10" step="1" oninput="saveSettings()"></div>
+      <div class="field"><label data-i18n="qth">QTH-локатор</label>
+        <div class="input-with-btn">
+          <input type="text" id="cfgQth" placeholder="KO85SS" autocapitalize="characters" oninput="saveSettings()">
+          <button type="button" class="btn-gps" id="gpsBtn" onclick="detectGpsLocator()">📍</button>
+        </div>
+      </div>
+    </div>
+    <div class="gps-status" id="gpsStatus"></div>
     <div class="field">
-      <label data-i18n="my_call">Мой позывной (в Поле добавьте /P)</label>
+      <label data-i18n="freq_mode">Учёт частоты на главном экране</label>
+      <select id="cfgFreqMode" onchange="saveSettings()">
+        <option value="BAND" data-i18n="freq_mode_band">По диапазонам</option>
+        <option value="FREQ" data-i18n="freq_mode_freq">Прямой ввод частоты (рекомендованные значения)</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Block 2: Personal -->
+  <div class="card">
+    <div class="card-title" data-i18n="personal_settings">Личные настройки</div>
+    <div class="field">
+      <label data-i18n="my_call">Мой позывной</label>
       <input type="text" id="cfgCall" placeholder="UA3ABC/P" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" oninput="onCfgCallInput()" onblur="onCfgCallBlur()">
     </div>
     <div class="grid-2">
@@ -331,32 +388,12 @@
           <option value="HOME" data-i18n="cat_home">СТАЦИОНАР</option>
         </select>
       </div>
-      <div class="field"><label data-i18n="my_num">Мой № RU-QRP (или NM)</label>
-        <input type="text" id="cfgNum" value="NM" autocapitalize="characters" oninput="saveSettings()">
+      <div class="field"><label data-i18n="my_num">Мой № RU-QRP</label>
+        <input type="text" id="cfgNum" value="NM" autocapitalize="characters" oninput="onCfgNumInput()" onblur="onCfgNumBlur()">
       </div>
     </div>
     <div class="field">
-      <label data-i18n="freq_mode">Учёт частоты на главном экране</label>
-      <select id="cfgFreqMode" onchange="saveSettings()">
-        <option value="BAND" data-i18n="freq_mode_band">По диапазонам</option>
-        <option value="FREQ" data-i18n="freq_mode_freq">Прямой ввод частоты (рекомендованные значения)</option>
-      </select>
-    </div>
-    <div class="grid-2">
-      <div class="field"><label data-i18n="start_utc">Начало тура (UTC)</label><input type="time" id="cfgStartUtc" value="08:00" onchange="saveSettings()"></div>
-      <div class="field"><label data-i18n="duration">Длительность (часов)</label><input type="number" id="cfgDurHours" value="3" min="1" max="24" step="1" onchange="saveSettings()"></div>
-    </div>
-    <div class="grid-2">
-      <div class="field"><label data-i18n="temp">Температура (°C)</label><input type="number" id="cfgTemp" value="-10" step="1" oninput="saveSettings()"></div>
-      <div class="field"><label data-i18n="qth">QTH-локатор</label>
-        <div class="input-with-btn">
-          <input type="text" id="cfgQth" placeholder="KO85SS" autocapitalize="characters" oninput="saveSettings()">
-          <button type="button" class="btn-gps" id="gpsBtn" onclick="detectGpsLocator()">📍 GPS</button>
-        </div>
-        <div class="gps-status" id="gpsStatus"></div>
-      </div>
-    </div>
-    <div class="field"><label data-i18n="name">Имя и Email (для шапки Cabrillo)</label>
+      <label data-i18n="name">Имя и Email (для Cabrillo)</label>
       <input type="text" id="cfgName" placeholder="Иван Иванов, ivan@example.ru" data-i18n-placeholder="name_placeholder" oninput="saveSettings()">
     </div>
     <div class="field">
@@ -368,23 +405,26 @@
     </div>
   </div>
 
+  <!-- Block 3: Club DB -->
   <div class="card">
-    <button type="button" class="btn-secondary" id="reloadClubDbBtn" onclick="reloadMembersDatabase()">🔄 Обновить базу участников</button>
-    <div class="gps-status" id="clubDbStatus"></div>
-    <div class="hint">База читается из файла <b>members.txt</b> рядом с приложением. Для обновления базы запустите <code>update_members.py</code> и перезалейте <code>members.txt</code> на сервер. Кнопка выше перечитывает файл без перезагрузки приложения.</div>
+    <div class="card-title" data-i18n="club_db_title">База клубных номеров</div>
+    <button type="button" class="btn-secondary" id="reloadClubDbBtn" onclick="reloadMembersDatabase()" style="margin-bottom: 0;">🔄 Обновить базу участников</button>
+    <div class="club-db-info" id="clubDbInfo">—</div>
   </div>
 
+  <!-- Block 4: Export -->
   <div class="card">
+    <div class="card-title" data-i18n="export_title">Экспорт / Импорт</div>
     <button type="button" class="btn-primary" style="background: var(--accent); color: #051324; margin-bottom: 10px;" onclick="exportCabrillo()" data-i18n="download_cabrillo">СКАЧАТЬ CABRILLO (.cbr)</button>
     <button type="button" class="btn-secondary" onclick="copyCabrillo()" data-i18n="copy_cabrillo">КОПИРОВАТЬ CABRILLO</button>
     <button type="button" class="btn-secondary" onclick="exportAdif()" data-i18n="download_adif">СКАЧАТЬ ADIF (.adi)</button>
     <button type="button" class="btn-secondary" onclick="exportJson()" data-i18n="backup">РЕЗЕРВНАЯ КОПИЯ (.json)</button>
     <button type="button" class="btn-secondary" onclick="importJson()" data-i18n="import_backup">ИМПОРТ ИЗ JSON</button>
-    <div class="hint" data-i18n="hint_download">Файлы сохраняются в папку «Загрузки» вашего смартфона без доступа к интернету.</div>
   </div>
 
+  <!-- Block 5: Clear -->
   <div class="card">
-    <button type="button" class="btn-secondary btn-danger" onclick="clearAllLogs()" data-i18n="clear_log">ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ</button>
+    <button type="button" class="btn-secondary btn-danger" onclick="clearAllLogs()" data-i18n="clear_log" style="margin-bottom: 0;">ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ</button>
   </div>
 </div>
 
@@ -397,9 +437,11 @@
 </div>
 
 <script>
+const APP_VERSION = 8;
 const STORAGE_LOG = 'frost_logs_v1';
 const STORAGE_CFG = 'frost_cfg_v1';
 const STORAGE_CLUB_DB = 'frost_club_db_v1';
+const STORAGE_CLUB_DB_TS = 'frost_club_db_ts_v1';
 const CLUB_DB_URL = './members.txt';
 
 const EXCHANGE_LETTERS = {
@@ -421,15 +463,14 @@ const RECOMMENDED_FREQ = {
     SSB: { '80M': '3690', '40M': '7090', '20M': '14285', '15M': '21285', '10M': '28360' }
   }
 };
-
 const BAND_START_FREQ = { '80M': '3500', '40M': '7000', '20M': '14000', '15M': '21000', '10M': '28000' };
 const BAND_LIST = ['80M', '40M', '20M', '15M', '10M'];
 const AMATEUR_BANDS = [
-  { name: '80M',  start: 3500, end: 3800 },
-  { name: '40M',  start: 7000, end: 7200 },
-  { name: '20M',  start: 14000, end: 14350 },
-  { name: '15M',  start: 21000, end: 21450 },
-  { name: '10M',  start: 28000, end: 29700 }
+  { name: '80M', start: 3500, end: 3800 },
+  { name: '40M', start: 7000, end: 7200 },
+  { name: '20M', start: 14000, end: 14350 },
+  { name: '15M', start: 21000, end: 21450 },
+  { name: '10M', start: 28000, end: 29700 }
 ];
 
 const I18N = {
@@ -443,19 +484,18 @@ const I18N = {
     tx_rst: 'RST TX', rx_letter: 'Принятая буква',
     save_qso: 'ЗАПИСАТЬ QSO', update_qso: 'ОБНОВИТЬ QSO', cancel: 'ОТМЕНА',
     total_qso: 'Всего QSO', score: 'Предв. очки', members: 'Членов RU-QRP', frost_sets: 'Комплектов',
-    log_empty: 'Журнал пока пуст', my_call: 'Мой позывной (в Поле добавьте /P)',
+    log_empty: 'Журнал пока пуст', my_call: 'Мой позывной',
     category: 'Категория', cat_field: 'ПОЛЕ', cat_home: 'СТАЦИОНАР',
-    my_num: 'Мой № RU-QRP (или NM)', freq_mode: 'Учёт частоты на главном экране',
+    my_num: 'Мой № RU-QRP', freq_mode: 'Учёт частоты на главном экране',
     freq_mode_band: 'По диапазонам', freq_mode_freq: 'Прямой ввод частоты (рекомендованные значения)',
     contest_mode: 'Соревнование', mode_frost: 'FROST (Мороз — Красный Нос)', mode_field: 'FIELD (Русское Поле)',
-    start_utc: 'Начало тура (UTC)', duration: 'Длительность (часов)',
-    temp: 'Температура (°C)', qth: 'QTH-локатор', name: 'Имя и Email (для шапки Cabrillo)',
+    start_utc: 'Начало, UTC', duration: 'Длительность, ч',
+    temp: 'Температура (°C)', qth: 'QTH-локатор', name: 'Имя и Email (для Cabrillo)',
     name_placeholder: 'Иван Иванов, ivan@example.ru',
     language: 'Язык', lang_ru: 'Русский', lang_en: 'English',
     download_cabrillo: 'СКАЧАТЬ CABRILLO (.cbr)', copy_cabrillo: 'КОПИРОВАТЬ CABRILLO',
     download_adif: 'СКАЧАТЬ ADIF (.adi)', backup: 'РЕЗЕРВНАЯ КОПИЯ (.json)',
     import_backup: 'ИМПОРТ ИЗ JSON',
-    hint_download: 'Файлы сохраняются в папку «Загрузки» вашего смартфона без доступа к интернету.',
     clear_log: 'ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ', freq_warning: '⚠️ Частота вне радиолюбительских диапазонов!',
     dupe_exact: '⛔ ПОВТОР! Уже было', dupe_new_combo: '✅ Новая комбинация букв! Были:',
     dupe_new: '✅ Новый корреспондент',
@@ -466,17 +506,21 @@ const I18N = {
     import_success: 'Импорт успешен!', import_invalid: 'Неверный формат файла',
     import_error: 'Ошибка чтения файла: {e}',
     gps_not_supported: 'GPS не поддерживается браузером',
-    gps_searching: 'Поиск спутников (до 20 сек)...',
+    gps_searching: 'Поиск спутников...',
     gps_found: 'Определено: {loc} (±{acc} м)',
-    gps_failed: 'Не удалось получить координаты (введите вручную)',
+    gps_failed: 'Не удалось получить координаты',
     khz: 'кГц', edit: '✎',
     band_select_hint: 'Нажмите для выбора диапазона',
     modal_band_title: 'Выбор диапазона', close: 'ЗАКРЫТЬ',
-    club_db_loading: 'Загрузка базы из members.txt...',
-    club_db_loaded: '✅ База: {n} участников',
-    club_db_empty: 'База не загружена. Нажмите «Обновить базу участников»',
+    club_db_title: 'База клубных номеров',
+    club_db_loading: 'Загрузка...',
+    club_db_loaded: '✅ База: {n} {w}',
+    club_db_updated: 'обновлено {d}',
+    club_db_empty: 'База не загружена',
     club_db_empty_file: 'Файл members.txt пуст или не содержит данных',
-    club_db_fetch_fail: '❌ Не удалось загрузить members.txt'
+    club_db_fetch_fail: '❌ Не удалось загрузить members.txt',
+    personal_settings: 'Личные настройки',
+    export_title: 'Экспорт / Импорт'
   },
   en: {
     page_title: 'FROST — QRP Field Logger',
@@ -488,19 +532,18 @@ const I18N = {
     tx_rst: 'RST TX', rx_letter: 'Received letter',
     save_qso: 'SAVE QSO', update_qso: 'UPDATE QSO', cancel: 'CANCEL',
     total_qso: 'Total QSO', score: 'Claimed score', members: 'RU-QRP members', frost_sets: 'Sets',
-    log_empty: 'Log is empty', my_call: 'My callsign (add /P for field)',
+    log_empty: 'Log is empty', my_call: 'My callsign',
     category: 'Category', cat_field: 'FIELD', cat_home: 'HOME',
-    my_num: 'My RU-QRP # (or NM)', freq_mode: 'Frequency mode on main screen',
+    my_num: 'My RU-QRP #', freq_mode: 'Frequency mode on main screen',
     freq_mode_band: 'By bands', freq_mode_freq: 'Direct frequency input (recommended values)',
     contest_mode: 'Contest', mode_frost: 'FROST (Moroz — Red Nose)', mode_field: 'FIELD (Russian Field)',
-    start_utc: 'Start time (UTC)', duration: 'Duration (hours)',
-    temp: 'Temperature (°C)', qth: 'QTH locator', name: 'Name and Email (for Cabrillo header)',
+    start_utc: 'Start, UTC', duration: 'Duration, h',
+    temp: 'Temperature (°C)', qth: 'QTH locator', name: 'Name and Email (for Cabrillo)',
     name_placeholder: 'Ivan Ivanov, ivan@example.ru',
     language: 'Language', lang_ru: 'Русский', lang_en: 'English',
     download_cabrillo: 'DOWNLOAD CABRILLO (.cbr)', copy_cabrillo: 'COPY CABRILLO',
     download_adif: 'DOWNLOAD ADIF (.adi)', backup: 'BACKUP (.json)',
     import_backup: 'IMPORT FROM JSON',
-    hint_download: 'Files are saved to your phone\'s Downloads folder without internet access.',
     clear_log: 'CLEAR ENTIRE LOG', freq_warning: '⚠️ Frequency outside amateur radio bands!',
     dupe_exact: '⛔ DUPE! Already worked', dupe_new_combo: '✅ New letter combination! Previous:',
     dupe_new: '✅ New correspondent',
@@ -511,17 +554,21 @@ const I18N = {
     import_success: 'Import successful!', import_invalid: 'Invalid file format',
     import_error: 'File read error: {e}',
     gps_not_supported: 'GPS not supported by browser',
-    gps_searching: 'Searching for satellites (up to 20 sec)...',
+    gps_searching: 'Searching for satellites...',
     gps_found: 'Detected: {loc} (±{acc} m)',
-    gps_failed: 'Failed to get coordinates (enter manually)',
+    gps_failed: 'Failed to get coordinates',
     khz: 'kHz', edit: '✎',
     band_select_hint: 'Tap to select band',
     modal_band_title: 'Select band', close: 'CLOSE',
-    club_db_loading: 'Loading from members.txt...',
-    club_db_loaded: '✅ Database: {n} members',
-    club_db_empty: 'Database not loaded. Click "Refresh club database"',
+    club_db_title: 'Club members database',
+    club_db_loading: 'Loading...',
+    club_db_loaded: '✅ Database: {n} {w}',
+    club_db_updated: 'updated {d}',
+    club_db_empty: 'Database not loaded',
     club_db_empty_file: 'members.txt is empty or has no data',
-    club_db_fetch_fail: '❌ Failed to load members.txt'
+    club_db_fetch_fail: '❌ Failed to load members.txt',
+    personal_settings: 'Personal settings',
+    export_title: 'Export / Import'
   }
 };
 
@@ -539,6 +586,7 @@ let currentMode = 'CW';
 let currentRxLetter = 'F';
 let editingQsoId = null;
 let freqValidationTimer = null;
+let pendingWorker = null;
 
 function t(key) {
   const lang = cfg.lang || 'ru';
@@ -556,7 +604,7 @@ function updateBrand() {
   document.getElementById('brandLogo').textContent = BRAND_TEXT[cfg.contestMode] || BRAND_TEXT.FROST;
 }
 
-// ---------- Members DB: parsing & loading ----------
+// ---------- Members DB ----------
 function parseMembersText(text) {
   const result = {};
   if (!text) return result;
@@ -573,13 +621,46 @@ function parseMembersText(text) {
   return result;
 }
 
-function updateClubDbStatus(msgOverride) {
-  const statusEl = document.getElementById('clubDbStatus');
-  if (!statusEl) return;
-  if (msgOverride !== undefined) { statusEl.textContent = msgOverride; return; }
+// Look up callsign in DB. Strips /suffix. Exact match only.
+function lookupClubNumber(callsign) {
+  if (!callsign) return null;
+  const upper = callsign.toUpperCase();
+  // Try base call (before first /)
+  const slashIdx = upper.indexOf('/');
+  const baseCall = slashIdx > 0 ? upper.substring(0, slashIdx) : upper;
+  return clubDatabase[baseCall] || null;
+}
+
+function pluralize(n, forms) {
+  const lastTwo = n % 100;
+  const lastOne = n % 10;
+  if (lastTwo >= 11 && lastTwo <= 14) return forms[2];
+  if (lastOne === 1) return forms[0];
+  if (lastOne >= 2 && lastOne <= 4) return forms[1];
+  return forms[2];
+}
+
+function updateClubDbStatus() {
+  const el = document.getElementById('clubDbInfo');
+  if (!el) return;
   const count = Object.keys(clubDatabase).length;
-  if (count > 0) statusEl.textContent = t('club_db_loaded').replace('{n}', count);
-  else statusEl.textContent = t('club_db_empty');
+  if (count === 0) {
+    el.innerHTML = `<span style="color: var(--text-muted)">${t('club_db_empty')}</span>`;
+    return;
+  }
+  const forms = cfg.lang === 'en' ? ['member', 'members', 'members'] : ['участник', 'участника', 'участников'];
+  const word = pluralize(count, forms);
+  let info = `📊 <b>${count}</b> ${word}`;
+  const ts = localStorage.getItem(STORAGE_CLUB_DB_TS);
+  if (ts) {
+    const d = new Date(parseInt(ts, 10));
+    if (!isNaN(d.getTime())) {
+      const pad = n => String(n).padStart(2, '0');
+      const dateStr = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      info += ` • ${t('club_db_updated').replace('{d}', dateStr)}`;
+    }
+  }
+  el.innerHTML = info;
 }
 
 async function loadMembersDatabaseOnStartup() {
@@ -598,6 +679,7 @@ async function loadMembersDatabaseOnStartup() {
       if (Object.keys(parsed).length > 0) {
         clubDatabase = parsed;
         localStorage.setItem(STORAGE_CLUB_DB, JSON.stringify(parsed));
+        localStorage.setItem(STORAGE_CLUB_DB_TS, Date.now().toString());
       }
     }
   } catch (_) {}
@@ -605,19 +687,24 @@ async function loadMembersDatabaseOnStartup() {
 }
 
 async function reloadMembersDatabase() {
-  updateClubDbStatus(t('club_db_loading'));
+  const el = document.getElementById('clubDbInfo');
+  if (el) el.innerHTML = `<span style="color: var(--text-muted)">${t('club_db_loading')}</span>`;
   try {
     const resp = await fetch(CLUB_DB_URL + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!resp.ok) { updateClubDbStatus(t('club_db_fetch_fail')); return; }
+    if (!resp.ok) { updateClubDbStatus(); return; }
     const text = await resp.text();
     const parsed = parseMembersText(text);
     const count = Object.keys(parsed).length;
-    if (count === 0) { updateClubDbStatus(t('club_db_empty_file')); return; }
+    if (count === 0) {
+      if (el) el.innerHTML = `<span style="color: var(--danger)">${t('club_db_empty_file')}</span>`;
+      return;
+    }
     clubDatabase = parsed;
     localStorage.setItem(STORAGE_CLUB_DB, JSON.stringify(parsed));
-    updateClubDbStatus(t('club_db_loaded').replace('{n}', count));
+    localStorage.setItem(STORAGE_CLUB_DB_TS, Date.now().toString());
+    updateClubDbStatus();
   } catch (e) {
-    updateClubDbStatus(t('club_db_fetch_fail'));
+    updateClubDbStatus();
   }
 }
 
@@ -666,8 +753,62 @@ function init() {
   renderState();
   renderRxLetterButtons();
   loadMembersDatabaseOnStartup();
+  initServiceWorker();
+  checkVersionFile();
 }
 
+// ---------- App update ----------
+async function initServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      pendingWorker = reg.waiting;
+      showUpdateBanner();
+    }
+    reg.addEventListener('updatefound', () => {
+      const newWorker = reg.installing;
+      if (!newWorker) return;
+      newWorker.addEventListener('statechange', () => {
+        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+          pendingWorker = newWorker;
+          showUpdateBanner();
+        }
+      });
+    });
+    setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+  } catch (e) {}
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+}
+
+async function checkVersionFile() {
+  try {
+    const resp = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    if (data.version && data.version > APP_VERSION) showUpdateBanner();
+  } catch (e) {}
+}
+
+function showUpdateBanner() {
+  const b = document.getElementById('updateBanner');
+  if (b) b.style.display = 'flex';
+}
+
+function applyUpdate() {
+  if (pendingWorker) {
+    pendingWorker.postMessage({ type: 'SKIP_WAITING' });
+  } else {
+    window.location.reload();
+  }
+}
+
+// ---------- Long-press freq buttons ----------
 function attachLongPress(btn, direction) {
   let holdTimer = null, repeatTimer = null, fired = false, pointerId = null;
   const stop = () => { clearTimeout(holdTimer); clearInterval(repeatTimer); holdTimer = null; repeatTimer = null; btn.classList.remove('pressing'); };
@@ -780,15 +921,25 @@ function switchTab(name) {
   if (name === 'log') renderLogList();
 }
 
-// ---------- cfgCall / cfgCat handlers ----------
 function filterCallInput(value) {
   return value.toUpperCase().replace(/[^A-Z0-9/]/g, '');
 }
 
+// ---------- cfgCall / cfgNum / cfgCat handlers ----------
 function onCfgCallInput() {
   const input = document.getElementById('cfgCall');
   const filtered = filterCallInput(input.value);
   if (input.value !== filtered) input.value = filtered;
+  // Auto-update cfgNum from club DB (only when callsign has at least 3 chars)
+  if (filtered.length >= 3) {
+    const dbNum = lookupClubNumber(filtered);
+    const numInput = document.getElementById('cfgNum');
+    if (dbNum) {
+      numInput.value = dbNum;
+    } else if (!numInput.value || numInput.value === 'NM') {
+      numInput.value = 'NM';
+    }
+  }
   saveSettings();
 }
 
@@ -807,6 +958,28 @@ function onCfgCatChange() {
   if (newCat === 'FIELD' && val && !val.endsWith('/P')) val += '/P';
   else if (newCat === 'HOME') { while (val.endsWith('/P')) val = val.slice(0, -2); }
   if (input.value !== val) input.value = val;
+  saveSettings();
+}
+
+function onCfgNumInput() {
+  const el = document.getElementById('cfgNum');
+  const v = el.value.toUpperCase().replace(/[^0-9NM]/g, '');
+  if (el.value !== v) el.value = v;
+  saveSettings();
+}
+
+function onCfgNumBlur() {
+  const el = document.getElementById('cfgNum');
+  let v = el.value.trim().toUpperCase();
+  if (v === 'NM' || /^\d+$/.test(v)) {
+    // valid
+  } else if (v === '') {
+    v = 'NM';
+  } else {
+    const digits = v.replace(/[^0-9]/g, '');
+    v = digits || 'NM';
+  }
+  if (el.value !== v) el.value = v;
   saveSettings();
 }
 
@@ -845,7 +1018,6 @@ function applyFreqModeUI() {
     document.getElementById('directFreqInput').value = currentFreq;
     onDirectFreqInput();
   } else {
-    // BAND mode: log band-start frequency, not recommended
     document.querySelectorAll('#bandRow .chip').forEach(c => c.classList.toggle('active', c.dataset.band === currentBand));
     currentFreq = BAND_START_FREQ[currentBand] || '7000';
   }
@@ -952,7 +1124,6 @@ function selectMode(el) {
     const rec = getRecommendedFreq(currentBand, currentMode);
     if (rec) { currentFreq = rec; document.getElementById('directFreqInput').value = rec; onDirectFreqInput(); }
   }
-  // BAND mode: currentFreq stays as band start
 }
 
 function selectBand(el) {
@@ -974,15 +1145,22 @@ function onCallInput() {
   if (input.value !== filtered) input.value = filtered;
   const call = filtered;
   const statusEl = document.getElementById('dupeStatus');
+  const numInput = document.getElementById('rxNum');
   if (!call) { statusEl.textContent = ''; return; }
 
-  if (clubDatabase[call]) {
-    const numInput = document.getElementById('rxNum');
-    if (!numInput.value) numInput.value = clubDatabase[call];
+  // Update number field always when callsign changes
+  const dbNum = lookupClubNumber(call);
+  const prevWithCall = logs.filter(q => q.rxCall === call);
+  if (dbNum) {
+    numInput.value = dbNum;
+  } else if (prevWithCall.length > 0) {
+    numInput.value = prevWithCall[prevWithCall.length - 1].rxNum;
+  } else {
+    numInput.value = 'NM';
   }
 
+  // Dupe check
   const myL = getCurrentTxLetter();
-  const prevWithCall = logs.filter(q => q.rxCall === call);
   const exactDupe = prevWithCall.find(q => q.txLetter === myL && q.rxLetter === currentRxLetter);
   if (exactDupe) {
     statusEl.className = 'dupe-status dupe-warn';
@@ -991,9 +1169,6 @@ function onCallInput() {
     const combos = prevWithCall.map(q => `${q.txLetter}↔${q.rxLetter}`).join(', ');
     statusEl.className = 'dupe-status dupe-ok';
     statusEl.textContent = `${t('dupe_new_combo')} ${combos}`;
-    const last = prevWithCall[prevWithCall.length - 1];
-    const numInput = document.getElementById('rxNum');
-    if (!numInput.value) numInput.value = last.rxNum;
   } else {
     statusEl.className = 'dupe-status dupe-ok';
     statusEl.textContent = t('dupe_new');
@@ -1011,8 +1186,6 @@ function saveQso() {
   const dateStr = now.toISOString().slice(0, 10);
   const timeStr = String(now.getUTCHours()).padStart(2, '0') + String(now.getUTCMinutes()).padStart(2, '0');
   const txLetterBefore = getCurrentTxLetter();
-
-  // Band-start frequency for BAND mode, entered freq for FREQ mode
   const freqToLog = cfg.freqMode === 'BAND' ? (BAND_START_FREQ[currentBand] || currentFreq) : currentFreq;
 
   if (editingQsoId !== null) {
@@ -1078,7 +1251,6 @@ function editQso(id) {
   document.getElementById('cancelEditBtn').style.display = 'block';
   updateStepButtons();
   updateTxPreview();
-  onCallInput();
   switchTab('qso');
 }
 
@@ -1217,7 +1389,7 @@ function exportAdif() {
 }
 
 function exportJson() {
-  const payload = JSON.stringify({ cfg, logs }, null, 2);
+  const payload = JSON.stringify({ cfg, logs, appVersion: APP_VERSION }, null, 2);
   const safeName = (cfg.call || 'FROST').replace(/[^A-Z0-9]/g, '_');
   downloadFile(`${safeName}_backup.json`, payload, 'application/json');
 }
@@ -1238,7 +1410,6 @@ function importJson() {
           cfg = { ...cfg, ...data.cfg };
           cfg.letterProgress = { FROST: 0, FIELD: 0, ...(data.cfg.letterProgress || {}) };
           cfg.qsoInLetter = { FROST: 0, FIELD: 0, ...(data.cfg.qsoInLetter || {}) };
-          // Normalize /P after import
           if (cfg.cat === 'FIELD' && cfg.call && !cfg.call.endsWith('/P')) cfg.call += '/P';
           else if (cfg.cat === 'HOME') { while (cfg.call && cfg.call.endsWith('/P')) cfg.call = cfg.call.slice(0, -2); }
           document.getElementById('cfgContestMode').value = cfg.contestMode || 'FROST';
@@ -1283,7 +1454,7 @@ init();
 <!-- SW-BEGIN -->
 <script>
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}); });
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {}); });
 }
 </script>
 <!-- SW-END -->
