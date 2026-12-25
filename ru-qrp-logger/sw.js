@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ru-qrp-logger-v1';
+const CACHE_NAME = 'frost-v7';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
@@ -14,6 +14,10 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
+  // Skip SW cache for members.txt — let browser handle it (dynamic data)
+  if (e.request.url.indexOf('members.txt') !== -1) {
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then(cached => cached || fetch(e.request).then(resp => {
       if (e.request.method === 'GET' && resp.ok) {
