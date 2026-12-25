@@ -1,0 +1,1439 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0b0f17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>FROST — QRP Полевой Логгер</title>
+<!-- PWA-BEGIN -->
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<!-- PWA-END -->
+<style>
+  :root {
+    --bg: #0b0f17; --surface: #151c28; --surface-2: #1e2838; --border: #2c3a52;
+    --text: #f0f4f8; --text-muted: #94a3b8; --accent: #38bdf8; --accent-dark: #0284c7;
+    --frost: #22d3ee; --warn: #fbbf24; --danger: #f87171; --ok: #34d399;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 16px; line-height: 1.35; padding-bottom: 84px;
+  }
+  header {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 8px 12px; display: flex; justify-content: space-between;
+    align-items: center; gap: 6px; position: sticky; top: 0; z-index: 20;
+  }
+  .brand { font-weight: 800; font-size: 1.02rem; letter-spacing: 0.4px; color: var(--frost); white-space: nowrap; }
+  .clocks-wrap { display: flex; align-items: center; gap: 6px; }
+  .contest-timer {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.85rem; font-weight: 700; background: var(--bg);
+    padding: 4px 7px; border-radius: 6px; border: 1px solid var(--border);
+    color: var(--ok); white-space: nowrap;
+  }
+  .contest-timer.before { color: var(--accent); }
+  .contest-timer.active { color: var(--ok); border-color: rgba(52, 211, 153, 0.5); }
+  .contest-timer.ending { color: var(--danger); border-color: rgba(248, 113, 113, 0.6); }
+  .contest-timer.after { color: var(--text-muted); }
+  .utc-clock {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.95rem; font-weight: 700; background: var(--bg);
+    padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+    color: var(--warn); white-space: nowrap;
+  }
+  .tabs { display: flex; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .tab-btn {
+    flex: 1; background: none; border: none; color: var(--text-muted);
+    padding: 12px 6px; font-size: 0.95rem; font-weight: 700;
+    border-bottom: 3px solid transparent; cursor: pointer;
+  }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(56, 189, 248, 0.08); }
+  .panel { display: none; padding: 12px; max-width: 640px; margin: 0 auto; }
+  .panel.active { display: block; }
+  .chip-row { display: flex; gap: 6px; margin-bottom: 10px; overflow-x: auto; }
+  .chip {
+    flex: 1; min-width: 48px; padding: 10px 4px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 8px; color: var(--text);
+    font-weight: 700; font-size: 0.95rem; text-align: center; cursor: pointer;
+  }
+  .chip.active { background: var(--accent); color: #06101d; border-color: var(--accent); }
+  .freq-direct-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 10px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .freq-row { display: flex; gap: 6px; align-items: center; }
+  .freq-row input { flex: 1; min-width: 0; }
+  .freq-step-btn {
+    flex: 0 0 auto;
+    background: var(--surface-2); border: 1px solid var(--border);
+    color: var(--text); border-radius: 8px; padding: 9px 10px;
+    font-family: ui-monospace, monospace; font-size: 0.95rem; font-weight: 800;
+    cursor: pointer; white-space: nowrap;
+    touch-action: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .freq-step-btn:active,
+  .freq-step-btn.pressing {
+    background: var(--accent); color: #06101d; border-color: var(--accent);
+  }
+  .freq-band-badge {
+    flex: 0 0 auto; min-width: 54px; text-align: center;
+    font-family: ui-monospace, monospace; font-size: 0.85rem; font-weight: 800;
+    padding: 9px 8px; border-radius: 8px; background: var(--bg);
+    color: var(--frost); border: 1px solid var(--border); white-space: nowrap;
+    cursor: pointer; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .freq-band-badge.invalid { color: var(--danger); border-color: var(--danger); }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.12); background: var(--accent); color: #06101d; }
+  }
+  .freq-band-badge.pulse { animation: pulse 0.4s ease; }
+  .freq-warning {
+    display: none; background: rgba(251, 191, 36, 0.16);
+    border: 1px solid var(--warn); color: var(--warn);
+    border-radius: 8px; padding: 6px 10px; font-size: 0.82rem;
+    font-weight: 700; text-align: center; margin-top: 2px;
+  }
+  .freq-warning.show { display: block; }
+  .modal-overlay {
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; padding: 20px;
+  }
+  .modal-content {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px;
+    max-width: 400px; width: 100%; max-height: 80vh; overflow-y: auto;
+  }
+  .modal-title {
+    font-weight: 800; font-size: 1.1rem; margin-bottom: 12px;
+    color: var(--frost); text-align: center;
+  }
+  .band-list {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 6px; margin-bottom: 12px;
+  }
+  .band-item {
+    padding: 12px 6px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; text-align: center; cursor: pointer;
+    font-weight: 800; font-size: 0.95rem; color: var(--text);
+    font-family: ui-monospace, monospace;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+  }
+  .band-item:active,
+  .band-item.active { background: var(--accent); color: #06101d; border-color: var(--accent); }
+  .band-item .band-freq { font-size: 0.68rem; font-weight: 600; opacity: 0.7; }
+  .frost-bar {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 12px; margin-bottom: 10px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .my-nr-box { display: flex; flex-direction: column; }
+  .my-nr-label { font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.5px; }
+  .my-nr-val { font-family: ui-monospace, monospace; font-size: 1.35rem; font-weight: 800; color: var(--frost); }
+  .letter-pills { display: flex; gap: 5px; }
+  .pill {
+    width: 34px; height: 38px; border-radius: 8px; background: var(--bg);
+    border: 1px solid var(--border); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-weight: 800;
+    font-size: 0.95rem; color: var(--text-muted);
+  }
+  .pill.active {
+    background: var(--accent-dark); border-color: var(--frost);
+    color: #fff; box-shadow: 0 0 10px rgba(34, 211, 238, 0.35);
+  }
+  .pill span { font-size: 0.65rem; font-weight: 600; opacity: 0.9; }
+  .banner-alert {
+    background: rgba(251, 191, 36, 0.16); border: 1px solid var(--warn);
+    color: var(--warn); border-radius: 10px; padding: 8px 12px;
+    margin-bottom: 10px; font-weight: 700; font-size: 0.9rem;
+    text-align: center; display: none;
+  }
+  .banner-alert.show { display: block; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px; margin-bottom: 12px;
+  }
+  .field { margin-bottom: 10px; }
+  .field label {
+    display: block; font-size: 0.78rem; color: var(--text-muted);
+    margin-bottom: 4px; font-weight: 600; text-transform: uppercase;
+  }
+  input, select {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    color: var(--text); border-radius: 10px; padding: 12px;
+    font-size: 1.15rem; font-weight: 700;
+    font-family: ui-monospace, monospace; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
+  input.call-input { font-size: 1.45rem; letter-spacing: 1px; text-transform: uppercase; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: 1.1fr 1.2fr 0.9fr; gap: 8px; }
+  .input-with-btn { display: flex; gap: 6px; align-items: stretch; }
+  .input-with-btn input { flex: 1; min-width: 0; }
+  .btn-gps {
+    background: var(--surface-2); border: 1px solid var(--accent);
+    color: var(--accent); border-radius: 10px; padding: 0 12px;
+    font-weight: 800; font-size: 0.9rem; cursor: pointer; white-space: nowrap;
+  }
+  .btn-gps:active { background: var(--accent); color: #06101d; }
+  .gps-status { font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; min-height: 16px; }
+  .dupe-status { min-height: 22px; font-size: 0.85rem; font-weight: 700; margin-top: 4px; }
+  .dupe-ok { color: var(--ok); }
+  .dupe-warn { color: var(--danger); }
+  .rx-letters { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .rx-l-btn {
+    padding: 12px 0; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; color: var(--text); font-size: 1.1rem;
+    font-weight: 800; cursor: pointer;
+  }
+  .rx-l-btn.active { background: var(--frost); color: #06101d; border-color: var(--frost); }
+  .btn-primary {
+    width: 100%; padding: 15px; background: var(--ok); color: #04130d;
+    border: none; border-radius: 12px; font-size: 1.15rem; font-weight: 800;
+    letter-spacing: 0.5px; cursor: pointer; margin-top: 4px;
+  }
+  .btn-primary:active { transform: scale(0.99); }
+  .btn-secondary {
+    width: 100%; padding: 13px; background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 10px; font-size: 1rem;
+    font-weight: 700; cursor: pointer; margin-bottom: 8px;
+  }
+  .btn-danger { background: rgba(248, 113, 113, 0.15); border-color: var(--danger); color: var(--danger); }
+  .qso-item {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .qso-main { font-family: ui-monospace, monospace; }
+  .qso-call { font-size: 1.1rem; font-weight: 800; color: var(--accent); }
+  .qso-meta { font-size: 0.82rem; color: var(--text-muted); margin-top: 2px; }
+  .qso-exch { font-size: 0.9rem; font-weight: 700; color: var(--text); margin-top: 2px; }
+  .qso-actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .del-btn {
+    background: rgba(248, 113, 113, 0.15); border: 1px solid var(--danger);
+    color: var(--danger); border-radius: 8px; padding: 8px 10px;
+    font-weight: 700; font-size: 0.85rem; cursor: pointer;
+  }
+  .edit-btn {
+    background: rgba(56, 189, 248, 0.15); border: 1px solid var(--accent);
+    color: var(--accent); border-radius: 8px; padding: 8px 10px;
+    font-weight: 700; font-size: 0.85rem; cursor: pointer;
+  }
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .stat-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px; text-align: center;
+  }
+  .stat-num { font-size: 1.5rem; font-weight: 800; color: var(--frost); font-family: ui-monospace, monospace; }
+  .stat-lbl { font-size: 0.78rem; color: var(--text-muted); }
+  .hint { font-size: 0.8rem; color: var(--text-muted); margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand" id="brandLogo">❄️ FROST</div>
+  <div class="clocks-wrap">
+    <div class="utc-clock" id="utcClock">00:00:00 UTC</div>
+    <div class="contest-timer" id="contestTimer">ДО СТАРТА --:--:--</div>
+  </div>
+</header>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('qso')" data-i18n="tab_qso">ЭФИР (QSO)</button>
+  <button class="tab-btn" onclick="switchTab('log')"><span data-i18n="tab_log">ЖУРНАЛ</span> (<span id="qsoCountTab">0</span>)</button>
+  <button class="tab-btn" onclick="switchTab('export')" data-i18n="tab_export">ОТЧЁТ / НАСТР.</button>
+</div>
+
+<div id="tab-qso" class="panel active">
+  <div class="chip-row" id="modeRow">
+    <div class="chip active" data-mode="CW" onclick="selectMode(this)">CW</div>
+    <div class="chip" data-mode="SSB" onclick="selectMode(this)">SSB</div>
+  </div>
+  <div class="chip-row" id="bandRow">
+    <div class="chip" data-band="80M" data-freq="3560" onclick="selectBand(this)">80m</div>
+    <div class="chip active" data-band="40M" data-freq="7030" onclick="selectBand(this)">40m</div>
+    <div class="chip" data-band="20M" data-freq="14060" onclick="selectBand(this)">20m</div>
+    <div class="chip" data-band="15M" data-freq="21060" onclick="selectBand(this)">15m</div>
+    <div class="chip" data-band="10M" data-freq="28060" onclick="selectBand(this)">10m</div>
+  </div>
+  <div class="freq-direct-box" id="freqDirectRow" style="display: none;">
+    <div class="freq-row">
+      <button type="button" class="freq-step-btn" id="freqMinusFineBtn">−10</button>
+      <input type="text" inputmode="numeric" pattern="[0-9]*" id="directFreqInput" value="7030" oninput="onDirectFreqInput()" onblur="validateFreqNow()">
+      <button type="button" class="freq-step-btn" id="freqPlusFineBtn">+10</button>
+      <span class="freq-band-badge" id="detectedBandBadge" data-i18n-title="band_select_hint">40M</span>
+    </div>
+    <div class="freq-warning" id="freqWarning" data-i18n="freq_warning">⚠️ Частота вне радиолюбительских диапазонов!</div>
+  </div>
+  <div class="frost-bar">
+    <div class="my-nr-box">
+      <span class="my-nr-label" data-i18n="my_number">Мой номер (TX)</span>
+      <span class="my-nr-val" id="txPreview">599 NM/F</span>
+    </div>
+    <div class="letter-pills" id="letterPills"></div>
+  </div>
+  <div class="banner-alert" id="letterChangeAlert">
+    <span id="letterAlertText">⚠️ СМЕНИЛАСЬ БУКВА! Передайте в эфир CQ FROST/</span><span id="alertLetter">R</span>
+  </div>
+  <div class="card">
+    <div class="field">
+      <label data-i18n="rx_call">Позывной корреспондента</label>
+      <input type="text" id="rxCall" class="call-input" placeholder="R1ABC/P" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" oninput="onCallInput()">
+      <div class="dupe-status" id="dupeStatus"></div>
+    </div>
+    <div class="grid-3">
+      <div class="field">
+        <label data-i18n="rx_rst">RST RX</label>
+        <input type="tel" id="rxRst" value="599" maxlength="3">
+      </div>
+      <div class="field">
+        <label data-i18n="rx_num">№ RU-QRP / NM</label>
+        <input type="text" id="rxNum" placeholder="NM" autocapitalize="characters" oninput="this.value=this.value.toUpperCase()">
+      </div>
+      <div class="field">
+        <label data-i18n="tx_rst">RST TX</label>
+        <input type="tel" id="txRst" value="599" maxlength="3" oninput="updateTxPreview()">
+      </div>
+    </div>
+    <div class="field">
+      <label data-i18n="rx_letter">Принятая буква</label>
+      <div class="rx-letters" id="rxLetterBtns"></div>
+    </div>
+    <button type="button" class="btn-primary" id="saveBtn" onclick="saveQso()" data-i18n="save_qso">ЗАПИСАТЬ QSO</button>
+    <button type="button" class="btn-secondary" id="cancelEditBtn" style="display: none; margin-top: 8px;" onclick="cancelEdit()" data-i18n="cancel">ОТМЕНА</button>
+  </div>
+</div>
+
+<div id="tab-log" class="panel">
+  <div class="stat-grid">
+    <div class="stat-box"><div class="stat-num" id="statQso">0</div><div class="stat-lbl" data-i18n="total_qso">Всего QSO</div></div>
+    <div class="stat-box"><div class="stat-num" id="statScore">0</div><div class="stat-lbl" data-i18n="score">Предв. очки</div></div>
+    <div class="stat-box"><div class="stat-num" id="statMembers">0</div><div class="stat-lbl" data-i18n="members">Членов RU-QRP</div></div>
+    <div class="stat-box"><div class="stat-num" id="statFrost">0</div><div class="stat-lbl" data-i18n="frost_sets">Комплектов</div></div>
+  </div>
+  <div id="qsoList"></div>
+</div>
+
+<div id="tab-export" class="panel">
+  <div class="card">
+    <div class="field">
+      <label data-i18n="contest_mode">Соревнование</label>
+      <select id="cfgContestMode" onchange="saveSettings()">
+        <option value="FROST" data-i18n="mode_frost">FROST (Мороз — Красный Нос)</option>
+        <option value="FIELD" data-i18n="mode_field">FIELD (Русское Поле)</option>
+      </select>
+    </div>
+    <div class="field">
+      <label data-i18n="my_call">Мой позывной (в Поле добавьте /P)</label>
+      <input type="text" id="cfgCall" placeholder="UA3ABC/P" autocapitalize="characters" oninput="saveSettings()">
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label data-i18n="category">Категория</label>
+        <select id="cfgCat" onchange="saveSettings()">
+          <option value="FIELD" data-i18n="cat_field">ПОЛЕ</option>
+          <option value="HOME" data-i18n="cat_home">СТАЦИОНАР</option>
+        </select>
+      </div>
+      <div class="field">
+        <label data-i18n="my_num">Мой № RU-QRP (или NM)</label>
+        <input type="text" id="cfgNum" value="NM" autocapitalize="characters" oninput="saveSettings()">
+      </div>
+    </div>
+    <div class="field">
+      <label data-i18n="freq_mode">Учёт частоты на главном экране</label>
+      <select id="cfgFreqMode" onchange="saveSettings()">
+        <option value="BAND" data-i18n="freq_mode_band">По диапазонам</option>
+        <option value="FREQ" data-i18n="freq_mode_freq">Прямой ввод частоты (рекомендованные значения)</option>
+      </select>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label data-i18n="start_utc">Начало тура (UTC)</label>
+        <input type="time" id="cfgStartUtc" value="08:00" onchange="saveSettings()">
+      </div>
+      <div class="field">
+        <label data-i18n="duration">Длительность (часов)</label>
+        <input type="number" id="cfgDurHours" value="3" min="1" max="24" step="1" onchange="saveSettings()">
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="field">
+        <label data-i18n="temp">Температура (°C)</label>
+        <input type="number" id="cfgTemp" value="-10" step="1" oninput="saveSettings()">
+      </div>
+      <div class="field">
+        <label data-i18n="qth">QTH-локатор</label>
+        <div class="input-with-btn">
+          <input type="text" id="cfgQth" placeholder="KO85SS" autocapitalize="characters" oninput="saveSettings()">
+          <button type="button" class="btn-gps" id="gpsBtn" onclick="detectGpsLocator()">📍 GPS</button>
+        </div>
+        <div class="gps-status" id="gpsStatus"></div>
+      </div>
+    </div>
+    <div class="field">
+      <label data-i18n="name">Имя и Email (для шапки Cabrillo)</label>
+      <input type="text" id="cfgName" placeholder="Иван Иванов, ivan@example.ru" data-i18n-placeholder="name_placeholder" oninput="saveSettings()">
+    </div>
+    <div class="field">
+      <label data-i18n="language">Язык</label>
+      <select id="cfgLang" onchange="saveSettings()">
+        <option value="ru" data-i18n="lang_ru">Русский</option>
+        <option value="en" data-i18n="lang_en">English</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="card">
+    <button type="button" class="btn-secondary" id="updateClubDbBtn" onclick="updateClubDatabase()">🔄 Обновить базу участников клуба</button>
+    <div class="gps-status" id="clubDbStatus"></div>
+    <div class="hint">База используется для автоподстановки номера RU-QRP по позывному. Загружается с qrp.ru/members/members.php. Исключаются SK и ex-member.</div>
+  </div>
+
+  <div class="card">
+    <button type="button" class="btn-primary" style="background: var(--accent); color: #051324; margin-bottom: 10px;" onclick="exportCabrillo()" data-i18n="download_cabrillo">СКАЧАТЬ CABRILLO (.cbr)</button>
+    <button type="button" class="btn-secondary" onclick="copyCabrillo()" data-i18n="copy_cabrillo">КОПИРОВАТЬ CABRILLO</button>
+    <button type="button" class="btn-secondary" onclick="exportAdif()" data-i18n="download_adif">СКАЧАТЬ ADIF (.adi)</button>
+    <button type="button" class="btn-secondary" onclick="exportJson()" data-i18n="backup">РЕЗЕРВНАЯ КОПИЯ (.json)</button>
+    <button type="button" class="btn-secondary" onclick="importJson()" data-i18n="import_backup">ИМПОРТ ИЗ JSON</button>
+    <div class="hint" data-i18n="hint_download">Файлы сохраняются в папку «Загрузки» вашего смартфона без доступа к интернету.</div>
+  </div>
+
+  <div class="card">
+    <button type="button" class="btn-secondary btn-danger" onclick="clearAllLogs()" data-i18n="clear_log">ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="bandModal" style="display: none;" onclick="closeBandModal()">
+  <div class="modal-content" onclick="event.stopPropagation()">
+    <div class="modal-title" data-i18n="modal_band_title">Выбор диапазона</div>
+    <div class="band-list" id="bandList"></div>
+    <button type="button" class="btn-secondary" onclick="closeBandModal()" data-i18n="close">ЗАКРЫТЬ</button>
+  </div>
+</div>
+
+<script>
+const STORAGE_LOG = 'frost_logs_v1';
+const STORAGE_CFG = 'frost_cfg_v1';
+const STORAGE_CLUB_DB = 'frost_club_db_v1';
+
+// Наборы букв для приёма (включая стационарную)
+const EXCHANGE_LETTERS = {
+  FROST: ['F', 'R', 'O', 'S', 'T'],
+  FIELD: ['F', 'I', 'E', 'L', 'D']
+};
+// Полевые буквы (без стационарной) для передачи
+const FIELD_LETTERS = {
+  FROST: ['F', 'R', 'O', 'S'],
+  FIELD: ['F', 'I', 'E', 'L']
+};
+const STATIONARY_LETTER = { FROST: 'T', FIELD: 'D' };
+const CONTEST_CALL = { FROST: 'CQ MOROZ', FIELD: 'CQ RF' };
+const BRAND_TEXT = { FROST: '❄️ FROST', FIELD: '❄️ FIELD' };
+
+const RECOMMENDED_FREQ = {
+  FROST: {
+    CW:  { '80M': '3560', '40M': '7030', '20M': '14060', '15M': '21060', '10M': '28060' },
+    SSB: { '80M': '3690', '40M': '7190', '20M': '14285', '15M': '21280', '10M': '28360' }
+  },
+  FIELD: {
+    CW:  { '80M': '3560', '40M': '7030', '20M': '14060', '15M': '21060', '10M': '28060' },
+    SSB: { '80M': '3690', '40M': '7090', '20M': '14285', '15M': '21285', '10M': '28360' }
+  }
+};
+
+const BAND_START_FREQ = {
+  '80M': '3500', '40M': '7000', '20M': '14000', '15M': '21000', '10M': '28000'
+};
+const BAND_LIST = ['80M', '40M', '20M', '15M', '10M'];
+const AMATEUR_BANDS = [
+  { name: '80M',  start: 3500, end: 3800 },
+  { name: '40M',  start: 7000, end: 7200 },
+  { name: '20M',  start: 14000, end: 14350 },
+  { name: '15M',  start: 21000, end: 21450 },
+  { name: '10M',  start: 28000, end: 29700 }
+];
+
+const I18N = {
+  ru: {
+    page_title: 'FROST — QRP Полевой Логгер',
+    to_start: 'ДО СТАРТА', to_finish: 'ДО ФИНИША', contest_over: 'ТУР ЗАВЕРШЁН',
+    tab_qso: 'ЭФИР (QSO)', tab_log: 'ЖУРНАЛ', tab_export: 'ОТЧЁТ / НАСТР.',
+    my_number: 'Мой номер (TX)',
+    letter_changed: '⚠️ СМЕНИЛАСЬ БУКВА! Передайте в эфир {call}/',
+    rx_call: 'Позывной корреспондента', rx_rst: 'RST RX', rx_num: '№ RU-QRP / NM',
+    tx_rst: 'RST TX', rx_letter: 'Принятая буква',
+    save_qso: 'ЗАПИСАТЬ QSO', update_qso: 'ОБНОВИТЬ QSO', cancel: 'ОТМЕНА',
+    total_qso: 'Всего QSO', score: 'Предв. очки', members: 'Членов RU-QRP', frost_sets: 'Комплектов',
+    log_empty: 'Журнал пока пуст', my_call: 'Мой позывной (в Поле добавьте /P)',
+    category: 'Категория', cat_field: 'ПОЛЕ', cat_home: 'СТАЦИОНАР',
+    my_num: 'Мой № RU-QRP (или NM)', freq_mode: 'Учёт частоты на главном экране',
+    freq_mode_band: 'По диапазонам', freq_mode_freq: 'Прямой ввод частоты (рекомендованные значения)',
+    contest_mode: 'Соревнование', mode_frost: 'FROST (Мороз — Красный Нос)', mode_field: 'FIELD (Русское Поле)',
+    start_utc: 'Начало тура (UTC)', duration: 'Длительность (часов)',
+    temp: 'Температура (°C)', qth: 'QTH-локатор', name: 'Имя и Email (для шапки Cabrillo)',
+    name_placeholder: 'Иван Иванов, ivan@example.ru',
+    language: 'Язык', lang_ru: 'Русский', lang_en: 'English',
+    download_cabrillo: 'СКАЧАТЬ CABRILLO (.cbr)', copy_cabrillo: 'КОПИРОВАТЬ CABRILLO',
+    download_adif: 'СКАЧАТЬ ADIF (.adi)', backup: 'РЕЗЕРВНАЯ КОПИЯ (.json)',
+    import_backup: 'ИМПОРТ ИЗ JSON',
+    hint_download: 'Файлы сохраняются в папку «Загрузки» вашего смартфона без доступа к интернету.',
+    clear_log: 'ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ', freq_warning: '⚠️ Частота вне радиолюбительских диапазонов!',
+    dupe_exact: '⛔ ПОВТОР! Уже было', dupe_new_combo: '✅ Новая комбинация букв! Были:',
+    dupe_new: '✅ Новый корреспондент',
+    enter_call: 'Введите позывной корреспондента!', confirm_delete: 'Удалить эту связь?',
+    confirm_clear: 'Точно удалить ВСЕ записи из журнала? Сначала сделайте экспорт!',
+    cabrillo_copied: 'Cabrillo скопирован в буфер обмена', copy_failed: 'Не удалось скопировать',
+    import_confirm: 'Импортировать {n} QSO? Текущий журнал будет заменён.',
+    import_success: 'Импорт успешен!', import_invalid: 'Неверный формат файла',
+    import_error: 'Ошибка чтения файла: {e}',
+    gps_not_supported: 'GPS не поддерживается браузером',
+    gps_searching: 'Поиск спутников (до 20 сек)...',
+    gps_found: 'Определено: {loc} (±{acc} м)',
+    gps_failed: 'Не удалось получить координаты (введите вручную)',
+    khz: 'кГц', edit: '✎',
+    band_select_hint: 'Нажмите для выбора диапазона',
+    modal_band_title: 'Выбор диапазона', close: 'ЗАКРЫТЬ',
+    club_db_updating: 'Загрузка базы участников...',
+    club_db_loaded: 'База загружена: {n} участников',
+    club_db_error: 'Ошибка загрузки базы: {e}',
+    club_db_empty: 'База пуста. Нажмите «Обновить базу».'
+  },
+  en: {
+    page_title: 'FROST — QRP Field Logger',
+    to_start: 'TO START', to_finish: 'TO FINISH', contest_over: 'CONTEST OVER',
+    tab_qso: 'ON AIR (QSO)', tab_log: 'LOG', tab_export: 'REPORT / SETTINGS',
+    my_number: 'My number (TX)',
+    letter_changed: '⚠️ LETTER CHANGED! Transmit {call}/',
+    rx_call: 'Correspondent callsign', rx_rst: 'RST RX', rx_num: 'RU-QRP # / NM',
+    tx_rst: 'RST TX', rx_letter: 'Received letter',
+    save_qso: 'SAVE QSO', update_qso: 'UPDATE QSO', cancel: 'CANCEL',
+    total_qso: 'Total QSO', score: 'Claimed score', members: 'RU-QRP members', frost_sets: 'Sets',
+    log_empty: 'Log is empty', my_call: 'My callsign (add /P for field)',
+    category: 'Category', cat_field: 'FIELD', cat_home: 'HOME',
+    my_num: 'My RU-QRP # (or NM)', freq_mode: 'Frequency mode on main screen',
+    freq_mode_band: 'By bands', freq_mode_freq: 'Direct frequency input (recommended values)',
+    contest_mode: 'Contest', mode_frost: 'FROST (Moroz — Red Nose)', mode_field: 'FIELD (Russian Field)',
+    start_utc: 'Start time (UTC)', duration: 'Duration (hours)',
+    temp: 'Temperature (°C)', qth: 'QTH locator', name: 'Name and Email (for Cabrillo header)',
+    name_placeholder: 'Ivan Ivanov, ivan@example.ru',
+    language: 'Language', lang_ru: 'Русский', lang_en: 'English',
+    download_cabrillo: 'DOWNLOAD CABRILLO (.cbr)', copy_cabrillo: 'COPY CABRILLO',
+    download_adif: 'DOWNLOAD ADIF (.adi)', backup: 'BACKUP (.json)',
+    import_backup: 'IMPORT FROM JSON',
+    hint_download: 'Files are saved to your phone\'s Downloads folder without internet access.',
+    clear_log: 'CLEAR ENTIRE LOG', freq_warning: '⚠️ Frequency outside amateur radio bands!',
+    dupe_exact: '⛔ DUPE! Already worked', dupe_new_combo: '✅ New letter combination! Previous:',
+    dupe_new: '✅ New correspondent',
+    enter_call: 'Enter the correspondent callsign!', confirm_delete: 'Delete this QSO?',
+    confirm_clear: 'Really delete ALL log entries? Export first!',
+    cabrillo_copied: 'Cabrillo copied to clipboard', copy_failed: 'Failed to copy',
+    import_confirm: 'Import {n} QSO? Current log will be replaced.',
+    import_success: 'Import successful!', import_invalid: 'Invalid file format',
+    import_error: 'File read error: {e}',
+    gps_not_supported: 'GPS not supported by browser',
+    gps_searching: 'Searching for satellites (up to 20 sec)...',
+    gps_found: 'Detected: {loc} (±{acc} m)',
+    gps_failed: 'Failed to get coordinates (enter manually)',
+    khz: 'kHz', edit: '✎',
+    band_select_hint: 'Tap to select band',
+    modal_band_title: 'Select band', close: 'CLOSE',
+    club_db_updating: 'Loading club members database...',
+    club_db_loaded: 'Database loaded: {n} members',
+    club_db_error: 'Database load error: {e}',
+    club_db_empty: 'Database is empty. Click "Update database".'
+  }
+};
+
+let logs = [];
+let cfg = {
+  contestMode: 'FROST',
+  call: '', cat: 'FIELD', num: 'NM', freqMode: 'BAND',
+  startUtc: '08:00', durHours: 3, temp: -10, qth: '', name: '', lang: 'ru',
+  letterProgress: { FROST: 0, FIELD: 0 },
+  qsoInLetter: { FROST: 0, FIELD: 0 }
+};
+let clubDatabase = {};
+let currentBand = '40M';
+let currentFreq = '7030';
+let currentMode = 'CW';
+let currentRxLetter = 'F';
+let editingQsoId = null;
+let freqValidationTimer = null;
+
+function t(key) {
+  const lang = cfg.lang || 'ru';
+  return (I18N[lang] && I18N[lang][key]) || I18N.ru[key] || key;
+}
+
+function getExchangeLetters() {
+  return EXCHANGE_LETTERS[cfg.contestMode] || EXCHANGE_LETTERS.FROST;
+}
+
+function getFieldLetters() {
+  return FIELD_LETTERS[cfg.contestMode] || FIELD_LETTERS.FROST;
+}
+
+function getStationaryLetter() {
+  return STATIONARY_LETTER[cfg.contestMode] || 'T';
+}
+
+function getContestCall() {
+  return CONTEST_CALL[cfg.contestMode] || 'CQ FROST';
+}
+
+function getRecommendedFreq(band, mode) {
+  return (RECOMMENDED_FREQ[cfg.contestMode] && RECOMMENDED_FREQ[cfg.contestMode][mode] && RECOMMENDED_FREQ[cfg.contestMode][mode][band])
+    || BAND_START_FREQ[band] || null;
+}
+
+function updateBrand() {
+  document.getElementById('brandLogo').textContent = BRAND_TEXT[cfg.contestMode] || BRAND_TEXT.FROST;
+}
+
+function init() {
+  try {
+    const savedLogs = localStorage.getItem(STORAGE_LOG) || localStorage.getItem('cq_moroz_logs_v3');
+    if (savedLogs) logs = JSON.parse(savedLogs);
+    const savedCfg = localStorage.getItem(STORAGE_CFG) || localStorage.getItem('cq_moroz_cfg_v3');
+    if (savedCfg) {
+      const parsed = JSON.parse(savedCfg);
+      cfg = { ...cfg, ...parsed };
+      cfg.letterProgress = { FROST: 0, FIELD: 0, ...(parsed.letterProgress || {}) };
+      cfg.qsoInLetter = { FROST: 0, FIELD: 0, ...(parsed.qsoInLetter || {}) };
+    }
+    const savedDb = localStorage.getItem(STORAGE_CLUB_DB);
+    if (savedDb) clubDatabase = JSON.parse(savedDb);
+  } catch (e) {}
+
+  document.getElementById('cfgContestMode').value = cfg.contestMode;
+  document.getElementById('cfgCall').value = cfg.call;
+  document.getElementById('cfgCat').value = cfg.cat;
+  document.getElementById('cfgNum').value = cfg.num || 'NM';
+  document.getElementById('cfgFreqMode').value = cfg.freqMode || 'BAND';
+  document.getElementById('cfgStartUtc').value = cfg.startUtc || '08:00';
+  document.getElementById('cfgDurHours').value = cfg.durHours || 3;
+  document.getElementById('cfgTemp').value = cfg.temp;
+  document.getElementById('cfgQth').value = cfg.qth;
+  document.getElementById('cfgName').value = cfg.name;
+  document.getElementById('cfgLang').value = cfg.lang || 'ru';
+
+  attachLongPress(document.getElementById('freqMinusFineBtn'), -1);
+  attachLongPress(document.getElementById('freqPlusFineBtn'), 1);
+  document.getElementById('detectedBandBadge').addEventListener('click', openBandModal);
+
+  updateBrand();
+  updateStepButtons();
+  applyFreqModeUI();
+  updateClock();
+  setInterval(updateClock, 1000);
+  applyLanguage();
+  renderState();
+  renderRxLetterButtons();
+}
+
+function attachLongPress(btn, direction) {
+  let holdTimer = null;
+  let repeatTimer = null;
+  let fired = false;
+  let pointerId = null;
+  const stop = () => {
+    clearTimeout(holdTimer);
+    clearInterval(repeatTimer);
+    holdTimer = null;
+    repeatTimer = null;
+    btn.classList.remove('pressing');
+  };
+  const start = (e) => {
+    e.preventDefault();
+    fired = false;
+    pointerId = e.pointerId;
+    try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+    btn.classList.add('pressing');
+    holdTimer = setTimeout(() => {
+      fired = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      stepFreq(direction);
+      repeatTimer = setInterval(() => stepFreq(direction), currentMode === 'SSB' ? 180 : 90);
+    }, 400);
+  };
+  const end = (e) => {
+    if (pointerId !== null && e.pointerId !== undefined && e.pointerId !== pointerId) return;
+    stop();
+    if (!fired) stepFreq(direction);
+    pointerId = null;
+  };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+function openBandModal() {
+  const listEl = document.getElementById('bandList');
+  listEl.innerHTML = BAND_LIST.map(name => {
+    const rec = getRecommendedFreq(name, currentMode);
+    const freqLabel = rec ? `<span class="band-freq">${rec} ${t('khz')}</span>` : '';
+    return `<div class="band-item ${name === currentBand ? 'active' : ''}" onclick="selectBandFromList('${name}')">${name}${freqLabel}</div>`;
+  }).join('');
+  document.getElementById('bandModal').style.display = 'flex';
+}
+function closeBandModal() { document.getElementById('bandModal').style.display = 'none'; }
+function selectBandFromList(name) {
+  currentBand = name;
+  const rec = getRecommendedFreq(name, currentMode);
+  currentFreq = rec || BAND_START_FREQ[name] || '7000';
+  document.getElementById('directFreqInput').value = currentFreq;
+  onDirectFreqInput();
+  closeBandModal();
+  const badge = document.getElementById('detectedBandBadge');
+  badge.classList.add('pulse');
+  setTimeout(() => badge.classList.remove('pulse'), 400);
+}
+
+function formatDuration(totalSec) {
+  const s = Math.max(0, Math.floor(totalSec));
+  const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function updateClock() {
+  const now = new Date();
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  const ss = String(now.getUTCSeconds()).padStart(2, '0');
+  document.getElementById('utcClock').textContent = `${hh}:${mm}:${ss} UTC`;
+  const parts = (cfg.startUtc || '08:00').split(':');
+  const startH = parseInt(parts[0], 10) || 0;
+  const startM = parseInt(parts[1], 10) || 0;
+  const durH = parseFloat(cfg.durHours) || 3;
+  const nowSec = now.getUTCHours() * 3600 + now.getUTCMinutes() * 60 + now.getUTCSeconds();
+  const startSec = startH * 3600 + startM * 60;
+  const endSec = startSec + Math.round(durH * 3600);
+  const timerEl = document.getElementById('contestTimer');
+  if (nowSec < startSec) {
+    timerEl.className = 'contest-timer before';
+    timerEl.textContent = `${t('to_start')} ${formatDuration(startSec - nowSec)}`;
+  } else if (nowSec < endSec) {
+    const rem = endSec - nowSec;
+    timerEl.className = rem <= 600 ? 'contest-timer ending' : 'contest-timer active';
+    timerEl.textContent = `${t('to_finish')} ${formatDuration(rem)}`;
+  } else {
+    timerEl.className = 'contest-timer after';
+    timerEl.textContent = t('contest_over');
+  }
+}
+
+function applyLanguage() {
+  const lang = cfg.lang || 'ru';
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const val = I18N[lang] && I18N[lang][el.dataset.i18n];
+    if (val !== undefined) el.textContent = val;
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const val = I18N[lang] && I18N[lang][el.dataset.i18nPlaceholder];
+    if (val !== undefined) el.placeholder = val;
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => {
+    const val = I18N[lang] && I18N[lang][el.dataset.i18nTitle];
+    if (val !== undefined) el.title = val;
+  });
+  document.title = t('page_title');
+  updateClock();
+  onCallInput();
+  renderRxLetterButtons();
+  if (document.getElementById('tab-log').classList.contains('active')) renderLogList();
+}
+
+function renderRxLetterButtons() {
+  const container = document.getElementById('rxLetterBtns');
+  const letters = getExchangeLetters();
+  container.innerHTML = letters.map(l =>
+    `<button type="button" class="rx-l-btn ${l === currentRxLetter ? 'active' : ''}" data-l="${l}" onclick="selectRxLetter('${l}')">${l}</button>`
+  ).join('');
+  if (!letters.includes(currentRxLetter)) {
+    currentRxLetter = letters[0];
+    container.querySelector(`[data-l="${currentRxLetter}"]`)?.classList.add('active');
+  }
+}
+
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach((b, idx) => {
+    b.classList.toggle('active', ['qso', 'log', 'export'][idx] === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  if (name === 'log') renderLogList();
+}
+
+function saveSettings() {
+  const prevContestMode = cfg.contestMode;
+  cfg.contestMode = document.getElementById('cfgContestMode').value;
+  cfg.call = document.getElementById('cfgCall').value.trim().toUpperCase();
+  cfg.cat = document.getElementById('cfgCat').value;
+  cfg.num = (document.getElementById('cfgNum').value.trim().toUpperCase()) || 'NM';
+  cfg.freqMode = document.getElementById('cfgFreqMode').value;
+  cfg.startUtc = document.getElementById('cfgStartUtc').value || '08:00';
+  cfg.durHours = parseInt(document.getElementById('cfgDurHours').value, 10) || 3;
+  cfg.temp = parseInt(document.getElementById('cfgTemp').value, 10);
+  if (isNaN(cfg.temp)) cfg.temp = 0;
+  cfg.qth = document.getElementById('cfgQth').value.trim().toUpperCase();
+  cfg.name = document.getElementById('cfgName').value.trim();
+  cfg.lang = document.getElementById('cfgLang').value;
+
+  if (prevContestMode !== cfg.contestMode) {
+    currentRxLetter = getExchangeLetters()[0];
+    renderRxLetterButtons();
+    updateBrand();
+  }
+
+  localStorage.setItem(STORAGE_CFG, JSON.stringify(cfg));
+  applyFreqModeUI();
+  applyLanguage();
+  renderState();
+}
+
+function applyFreqModeUI() {
+  const isDirect = cfg.freqMode === 'FREQ';
+  document.getElementById('bandRow').style.display = isDirect ? 'none' : 'flex';
+  document.getElementById('freqDirectRow').style.display = isDirect ? 'flex' : 'none';
+  if (isDirect) {
+    const rec = getRecommendedFreq(currentBand, currentMode);
+    if (rec) currentFreq = rec;
+    document.getElementById('directFreqInput').value = currentFreq;
+    onDirectFreqInput();
+  } else {
+    document.querySelectorAll('#bandRow .chip').forEach(c => {
+      c.classList.toggle('active', c.dataset.band === currentBand);
+    });
+    const rec = getRecommendedFreq(currentBand, currentMode);
+    if (rec) currentFreq = rec;
+  }
+}
+
+function updateStepButtons() {
+  const fineHz = currentMode === 'SSB' ? 500 : 10;
+  document.getElementById('freqMinusFineBtn').textContent = `−${fineHz}`;
+  document.getElementById('freqPlusFineBtn').textContent = `+${fineHz}`;
+}
+
+function stepFreq(direction) {
+  const input = document.getElementById('directFreqInput');
+  let val = parseFloat(input.value);
+  if (isNaN(val)) val = 7030;
+  const stepKhz = currentMode === 'SSB' ? 0.5 : 0.01;
+  val = Math.round((val + direction * stepKhz) * 1000) / 1000;
+  val = Math.max(1800, Math.min(30000, val));
+  input.value = formatFreqDisplay(val);
+  onDirectFreqInput();
+}
+
+function formatFreqDisplay(khz) {
+  const rounded = Math.round(khz * 1000) / 1000;
+  if (Number.isInteger(rounded)) return rounded.toString();
+  return rounded.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function getBandForFreq(khz) {
+  const f = parseFloat(khz);
+  if (isNaN(f)) return null;
+  for (const b of AMATEUR_BANDS) { if (f >= b.start && f <= b.end) return b.name; }
+  return null;
+}
+
+function onDirectFreqInput() {
+  const raw = document.getElementById('directFreqInput').value.trim();
+  const clean = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+  if (!clean) return;
+  const num = parseFloat(clean);
+  if (isNaN(num)) return;
+  currentFreq = formatFreqDisplay(num);
+  const band = getBandForFreq(num);
+  const badgeEl = document.getElementById('detectedBandBadge');
+  if (band) {
+    currentBand = band;
+    badgeEl.textContent = band;
+    badgeEl.classList.remove('invalid');
+  } else {
+    currentBand = 'OUT';
+    badgeEl.textContent = '—';
+    badgeEl.classList.add('invalid');
+  }
+  clearTimeout(freqValidationTimer);
+  freqValidationTimer = setTimeout(validateFreqNow, 800);
+}
+
+function validateFreqNow() {
+  clearTimeout(freqValidationTimer);
+  const warnEl = document.getElementById('freqWarning');
+  if (!warnEl) return;
+  const num = parseFloat(currentFreq);
+  if (isNaN(num)) { warnEl.classList.remove('show'); return; }
+  if (!getBandForFreq(num)) warnEl.classList.add('show');
+  else warnEl.classList.remove('show');
+}
+
+function getCurrentTxLetter() {
+  if (cfg.cat === 'HOME') return getStationaryLetter();
+  const letters = getFieldLetters();
+  const idx = (cfg.letterProgress[cfg.contestMode] || 0) % letters.length;
+  return letters[idx];
+}
+
+function updateTxPreview() {
+  const rst = document.getElementById('txRst').value.trim() || (currentMode === 'CW' ? '599' : '59');
+  document.getElementById('txPreview').textContent = `${rst} ${cfg.num || 'NM'}/${getCurrentTxLetter()}`;
+}
+
+function renderLetterPills() {
+  const container = document.getElementById('letterPills');
+  if (cfg.cat === 'HOME') {
+    container.innerHTML = `<div class="pill active">${getStationaryLetter()}<span>∞</span></div>`;
+    return;
+  }
+  const letters = getFieldLetters();
+  const activeIdx = (cfg.letterProgress[cfg.contestMode] || 0) % letters.length;
+  const currentStepCount = cfg.qsoInLetter[cfg.contestMode] || 0;
+  container.innerHTML = letters.map((l, idx) => {
+    const isActive = idx === activeIdx;
+    let sub = '0/5';
+    if (isActive) sub = `${currentStepCount}/5`;
+    else if (idx < activeIdx) sub = '5/5';
+    return `<div class="pill ${isActive ? 'active' : ''}">${l}<span>${sub}</span></div>`;
+  }).join('');
+}
+
+function renderState() {
+  updateTxPreview();
+  renderLetterPills();
+  document.getElementById('qsoCountTab').textContent = logs.length;
+  onCallInput();
+}
+
+function selectMode(el) {
+  document.querySelectorAll('#modeRow .chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  currentMode = el.dataset.mode;
+  const defRst = currentMode === 'CW' ? '599' : '59';
+  document.getElementById('rxRst').value = defRst;
+  document.getElementById('txRst').value = defRst;
+  updateStepButtons();
+  updateTxPreview();
+  const rec = getRecommendedFreq(currentBand, currentMode);
+  if (rec) {
+    currentFreq = rec;
+    if (cfg.freqMode === 'FREQ') {
+      document.getElementById('directFreqInput').value = rec;
+      onDirectFreqInput();
+    }
+  }
+}
+
+function selectBand(el) {
+  document.querySelectorAll('#bandRow .chip').forEach(c => c.classList.remove('active'));
+  el.classList.add('active');
+  currentBand = el.dataset.band;
+  const rec = getRecommendedFreq(currentBand, currentMode);
+  currentFreq = rec || BAND_START_FREQ[currentBand] || el.dataset.freq;
+}
+
+function selectRxLetter(l) {
+  currentRxLetter = l;
+  document.querySelectorAll('.rx-l-btn').forEach(b => b.classList.toggle('active', b.dataset.l === l));
+  onCallInput();
+}
+
+// Фильтрация ввода позывного: только A-Z, 0-9, /
+function filterCallInput(value) {
+  return value.toUpperCase().replace(/[^A-Z0-9/]/g, '');
+}
+
+function onCallInput() {
+  const input = document.getElementById('rxCall');
+  const filtered = filterCallInput(input.value);
+  if (input.value !== filtered) input.value = filtered;
+
+  const call = filtered;
+  const statusEl = document.getElementById('dupeStatus');
+  if (!call) { statusEl.textContent = ''; return; }
+
+  // Автоподстановка номера из базы клуба
+  if (clubDatabase[call]) {
+    const numInput = document.getElementById('rxNum');
+    if (!numInput.value) numInput.value = clubDatabase[call];
+  }
+
+  const myL = getCurrentTxLetter();
+  const prevWithCall = logs.filter(q => q.rxCall === call);
+  const exactDupe = prevWithCall.find(q => q.txLetter === myL && q.rxLetter === currentRxLetter);
+  if (exactDupe) {
+    statusEl.className = 'dupe-status dupe-warn';
+    statusEl.textContent = `${t('dupe_exact')} ${call} (${myL} ↔ ${currentRxLetter})`;
+  } else if (prevWithCall.length > 0) {
+    const combos = prevWithCall.map(q => `${q.txLetter}↔${q.rxLetter}`).join(', ');
+    statusEl.className = 'dupe-status dupe-ok';
+    statusEl.textContent = `${t('dupe_new_combo')} ${combos}`;
+    const last = prevWithCall[prevWithCall.length - 1];
+    const numInput = document.getElementById('rxNum');
+    if (!numInput.value) numInput.value = last.rxNum;
+  } else {
+    statusEl.className = 'dupe-status dupe-ok';
+    statusEl.textContent = t('dupe_new');
+  }
+}
+
+function saveQso() {
+  const rxCall = filterCallInput(document.getElementById('rxCall').value);
+  if (!rxCall) { alert(t('enter_call')); return; }
+  if (cfg.freqMode === 'FREQ') onDirectFreqInput();
+  const rxRst = document.getElementById('rxRst').value.trim() || (currentMode === 'CW' ? '599' : '59');
+  const txRst = document.getElementById('txRst').value.trim() || (currentMode === 'CW' ? '599' : '59');
+  const rxNum = document.getElementById('rxNum').value.trim().toUpperCase() || 'NM';
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10);
+  const timeStr = String(now.getUTCHours()).padStart(2, '0') + String(now.getUTCMinutes()).padStart(2, '0');
+  const txLetterBefore = getCurrentTxLetter();
+
+  if (editingQsoId !== null) {
+    const q = logs.find(x => x.id === editingQsoId);
+    if (q) {
+      Object.assign(q, { date: dateStr, time: timeStr, band: currentBand, freq: currentFreq, mode: currentMode, txRst, rxCall, rxRst, rxNum, rxLetter: currentRxLetter });
+    }
+    editingQsoId = null;
+    document.getElementById('saveBtn').textContent = t('save_qso');
+    document.getElementById('cancelEditBtn').style.display = 'none';
+  } else {
+    const qso = {
+      id: Date.now(), date: dateStr, time: timeStr, band: currentBand, freq: currentFreq,
+      mode: currentMode, txCall: cfg.call || 'MYCALL', txRst, txNum: cfg.num || 'NM',
+      txLetter: txLetterBefore, rxCall, rxRst, rxNum, rxLetter: currentRxLetter,
+      contestMode: cfg.contestMode
+    };
+    logs.push(qso);
+    if (cfg.cat !== 'HOME') {
+      const mode = cfg.contestMode;
+      cfg.qsoInLetter[mode] = (cfg.qsoInLetter[mode] || 0) + 1;
+      if (cfg.qsoInLetter[mode] >= 5) {
+        cfg.qsoInLetter[mode] = 0;
+        const letters = getFieldLetters();
+        cfg.letterProgress[mode] = (cfg.letterProgress[mode] + 1) % letters.length;
+      }
+      localStorage.setItem(STORAGE_CFG, JSON.stringify(cfg));
+    }
+  }
+
+  localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
+  document.getElementById('rxCall').value = '';
+  document.getElementById('rxNum').value = '';
+  document.getElementById('dupeStatus').textContent = '';
+
+  const txLetterAfter = getCurrentTxLetter();
+  const alertBox = document.getElementById('letterChangeAlert');
+  if (cfg.cat === 'FIELD' && txLetterAfter !== txLetterBefore) {
+    const call = getContestCall();
+    const alertText = t('letter_changed').replace('{call}', call);
+    document.getElementById('letterAlertText').textContent = alertText;
+    document.getElementById('alertLetter').textContent = txLetterAfter;
+    alertBox.classList.add('show');
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+  } else {
+    alertBox.classList.remove('show');
+  }
+  renderState();
+  if (document.getElementById('tab-log').classList.contains('active')) renderLogList();
+}
+
+function editQso(id) {
+  const q = logs.find(x => x.id === id);
+  if (!q) return;
+  editingQsoId = id;
+  currentMode = q.mode;
+  document.querySelectorAll('#modeRow .chip').forEach(c => c.classList.toggle('active', c.dataset.mode === q.mode));
+  currentBand = q.band;
+  currentFreq = q.freq;
+  if (cfg.freqMode === 'FREQ') {
+    document.getElementById('directFreqInput').value = q.freq;
+    onDirectFreqInput();
+  } else {
+    document.querySelectorAll('#bandRow .chip').forEach(c => c.classList.toggle('active', c.dataset.band === q.band));
+  }
+  document.getElementById('rxCall').value = q.rxCall;
+  document.getElementById('rxRst').value = q.rxRst;
+  document.getElementById('txRst').value = q.txRst;
+  document.getElementById('rxNum').value = q.rxNum;
+  currentRxLetter = q.rxLetter;
+  renderRxLetterButtons();
+  document.querySelectorAll('.rx-l-btn').forEach(b => b.classList.toggle('active', b.dataset.l === q.rxLetter));
+  document.getElementById('saveBtn').textContent = t('update_qso');
+  document.getElementById('cancelEditBtn').style.display = 'block';
+  updateStepButtons();
+  updateTxPreview();
+  onCallInput();
+  switchTab('qso');
+}
+
+function cancelEdit() {
+  editingQsoId = null;
+  document.getElementById('saveBtn').textContent = t('save_qso');
+  document.getElementById('cancelEditBtn').style.display = 'none';
+  document.getElementById('rxCall').value = '';
+  document.getElementById('rxNum').value = '';
+  document.getElementById('dupeStatus').textContent = '';
+  renderState();
+}
+
+function latLonToMaidenhead(lat, lon) {
+  const adjLon = lon + 180, adjLat = lat + 90;
+  const A = 'A'.charCodeAt(0), a = 'a'.charCodeAt(0);
+  const f1 = String.fromCharCode(A + Math.floor(adjLon / 20));
+  const f2 = String.fromCharCode(A + Math.floor(adjLat / 10));
+  const s1 = String(Math.floor((adjLon % 20) / 2));
+  const s2 = String(Math.floor((adjLat % 10) / 1));
+  const sub1 = String.fromCharCode(a + Math.floor(((adjLon % 2) * 60) / 5));
+  const sub2 = String.fromCharCode(a + Math.floor(((adjLat % 1) * 60) / 2.5));
+  return (f1 + f2 + s1 + s2 + sub1 + sub2).toUpperCase();
+}
+
+function detectGpsLocator() {
+  const statusEl = document.getElementById('gpsStatus');
+  if (!navigator.geolocation) { statusEl.textContent = t('gps_not_supported'); return; }
+  statusEl.textContent = t('gps_searching');
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      const loc = latLonToMaidenhead(latitude, longitude);
+      document.getElementById('cfgQth').value = loc;
+      saveSettings();
+      statusEl.textContent = t('gps_found').replace('{loc}', loc).replace('{acc}', Math.round(accuracy));
+    },
+    err => { statusEl.textContent = t('gps_failed'); },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
+  );
+}
+
+function deleteQso(id) {
+  if (!confirm(t('confirm_delete'))) return;
+  logs = logs.filter(q => q.id !== id);
+  localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
+  renderState();
+  renderLogList();
+}
+
+function calcStats() {
+  const uniqueMembers = new Set();
+  const fieldLetters = getFieldLetters();
+  const allLetters = [...fieldLetters, getStationaryLetter()];
+  const lettersCollected = {};
+  allLetters.forEach(l => lettersCollected[l] = 0);
+  logs.forEach(q => {
+    if (q.rxNum && q.rxNum !== 'NM') uniqueMembers.add(q.rxCall);
+    if (lettersCollected.hasOwnProperty(q.rxLetter)) lettersCollected[q.rxLetter]++;
+  });
+  const sets = Math.min(...allLetters.map(l => lettersCollected[l] || 0));
+  const tempBonusPerSet = cfg.temp < 20 ? (20 - cfg.temp) : 0;
+  return {
+    totalQso: logs.length, members: uniqueMembers.size, frostSets: sets,
+    totalScore: logs.length + uniqueMembers.size * 5 + sets * 20 + sets * tempBonusPerSet
+  };
+}
+
+function renderLogList() {
+  const st = calcStats();
+  document.getElementById('statQso').textContent = st.totalQso;
+  document.getElementById('statScore').textContent = st.totalScore;
+  document.getElementById('statMembers').textContent = st.members;
+  document.getElementById('statFrost').textContent = st.frostSets;
+  const listEl = document.getElementById('qsoList');
+  if (logs.length === 0) {
+    listEl.innerHTML = `<div class="card" style="text-align:center;color:var(--text-muted)">${t('log_empty')}</div>`;
+    return;
+  }
+  listEl.innerHTML = [...logs].reverse().map((q, idx) => {
+    const num = logs.length - idx;
+    const modeTag = q.contestMode ? `[${q.contestMode}] ` : '';
+    return `
+      <div class="qso-item">
+        <div class="qso-main">
+          <div class="qso-call">#${num} ${q.rxCall} ${modeTag}</div>
+          <div class="qso-meta">${q.date} ${q.time} UTC • ${q.band} (${q.freq} ${t('khz')}) ${q.mode}</div>
+          <div class="qso-exch">TX: ${q.txRst} ${q.txNum}/${q.txLetter} | RX: ${q.rxRst} ${q.rxNum}/${q.rxLetter}</div>
+        </div>
+        <div class="qso-actions">
+          <button class="edit-btn" onclick="editQso(${q.id})">✎</button>
+          <button class="del-btn" onclick="deleteQso(${q.id})">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function downloadFile(filename, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function generateCabrillo() {
+  const call = (cfg.call || 'NOCALL').toUpperCase();
+  const st = calcStats();
+  const catOp = cfg.cat === 'FIELD' ? 'SINGLE-OP PORTABLE' : 'SINGLE-OP FIXED';
+  const contestId = cfg.contestMode === 'FROST' ? 'FROST' : 'RF';
+  const lines = [
+    'START-OF-LOG: 3.0',
+    `CONTEST: ${contestId}`,
+    `CALLSIGN: ${call}`,
+    `CATEGORY-OPERATOR: ${catOp}`, 'CATEGORY-POWER: QRP',
+    'CATEGORY-BAND: ALL', 'CATEGORY-MODE: MIXED',
+    `CLAIMED-SCORE: ${st.totalScore}`,
+    `NAME: ${cfg.name || 'OPERATOR'}`,
+    `ADDRESS: ${cfg.qth || 'FIELD'}`,
+    `SOAPBOX: TEMP=${cfg.temp}C QTH=${cfg.qth || '-'} SETS=${st.frostSets}`
+  ];
+  logs.forEach(q => {
+    const modeCab = q.mode === 'SSB' ? 'PH' : 'CW';
+    const freqInt = Math.round(parseFloat(q.freq || '7000'));
+    const freqPad = String(freqInt).padStart(5, ' ');
+    const txExch = `${q.txNum}/${q.txLetter}`;
+    const rxExch = `${q.rxNum}/${q.rxLetter}`;
+    lines.push(`QSO: ${freqPad} ${modeCab} ${q.date} ${q.time} ${call.padEnd(13, ' ')} ${q.txRst.padEnd(3, ' ')} ${txExch.padEnd(8, ' ')} ${q.rxCall.padEnd(13, ' ')} ${q.rxRst.padEnd(3, ' ')} ${rxExch}`);
+  });
+  lines.push('END-OF-LOG:');
+  return lines.join('\r\n');
+}
+
+function exportCabrillo() {
+  const safeName = (cfg.call || 'NOCALL').toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  const suffix = cfg.contestMode === 'FROST' ? 'FROST' : 'RF';
+  downloadFile(`${safeName}_${suffix}.cbr`, generateCabrillo(), 'text/plain;charset=utf-8');
+}
+
+function copyCabrillo() {
+  const content = generateCabrillo();
+  const done = () => alert(t('cabrillo_copied'));
+  const fail = () => alert(t('copy_failed'));
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(content).then(done).catch(() => fallbackCopy(content, done, fail));
+  } else {
+    fallbackCopy(content, done, fail);
+  }
+}
+
+function fallbackCopy(text, done, fail) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed'; ta.style.left = '-9999px';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) { fail(); }
+  document.body.removeChild(ta);
+}
+
+function exportAdif() {
+  const contestId = cfg.contestMode === 'FROST' ? 'FROST' : 'RF';
+  const out = ['ADIF Export from FROST Offline Logger', '<ADIF_VER:5>3.1.4', '<PROGRAMID:10>FROST-PWA', '<EOH>', ''];
+  logs.forEach(q => {
+    const qsoDate = q.date.replace(/-/g, '');
+    const freqMhz = (parseFloat(q.freq || '7000') / 1000).toFixed(6);
+    const srx = `${q.rxNum}/${q.rxLetter}`;
+    const stx = `${q.txNum}/${q.txLetter}`;
+    const myGrid = cfg.qth && /^[A-R]{2}[0-9]{2}([A-X]{2})?$/i.test(cfg.qth)
+      ? `<MY_GRIDSQUARE:${cfg.qth.length}>${cfg.qth.toUpperCase()}` : '';
+    out.push(
+      `<CALL:${q.rxCall.length}>${q.rxCall}` +
+      `<QSO_DATE:8>${qsoDate}` +
+      `<TIME_ON:4>${q.time}` +
+      `<BAND:${q.band.length}>${q.band}` +
+      `<FREQ:${freqMhz.length}>${freqMhz}` +
+      `<MODE:${q.mode.length}>${q.mode}` +
+      `<RST_SENT:${q.txRst.length}>${q.txRst}` +
+      `<RST_RCVD:${q.rxRst.length}>${q.rxRst}` +
+      `<STX_STRING:${stx.length}>${stx}` +
+      `<SRX_STRING:${srx.length}>${srx}` +
+      myGrid +
+      `<CONTEST_ID:${contestId.length}>${contestId}` +
+      `<EOR>`
+    );
+  });
+  const safeName = (cfg.call || 'NOCALL').toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  const suffix = cfg.contestMode === 'FROST' ? 'FROST' : 'RF';
+  downloadFile(`${safeName}_${suffix}.adi`, out.join('\r\n'), 'text/plain;charset=utf-8');
+}
+
+function exportJson() {
+  const payload = JSON.stringify({ cfg, logs }, null, 2);
+  const safeName = (cfg.call || 'FROST').replace(/[^A-Z0-9]/g, '_');
+  downloadFile(`${safeName}_backup.json`, payload, 'application/json');
+}
+
+function importJson() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      try {
+        const data = JSON.parse(ev.target.result);
+        if (!data.logs || !Array.isArray(data.logs)) { alert(t('import_invalid')); return; }
+        if (!confirm(t('import_confirm').replace('{n}', data.logs.length))) return;
+        logs = data.logs;
+        if (data.cfg) {
+          cfg = { ...cfg, ...data.cfg };
+          cfg.letterProgress = { FROST: 0, FIELD: 0, ...(data.cfg.letterProgress || {}) };
+          cfg.qsoInLetter = { FROST: 0, FIELD: 0, ...(data.cfg.qsoInLetter || {}) };
+          document.getElementById('cfgContestMode').value = cfg.contestMode || 'FROST';
+          document.getElementById('cfgCall').value = cfg.call || '';
+          document.getElementById('cfgCat').value = cfg.cat || 'FIELD';
+          document.getElementById('cfgNum').value = cfg.num || 'NM';
+          document.getElementById('cfgFreqMode').value = cfg.freqMode || 'BAND';
+          document.getElementById('cfgStartUtc').value = cfg.startUtc || '08:00';
+          document.getElementById('cfgDurHours').value = cfg.durHours || 3;
+          document.getElementById('cfgTemp').value = cfg.temp;
+          document.getElementById('cfgQth').value = cfg.qth || '';
+          document.getElementById('cfgName').value = cfg.name || '';
+          document.getElementById('cfgLang').value = cfg.lang || 'ru';
+        }
+        localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
+        localStorage.setItem(STORAGE_CFG, JSON.stringify(cfg));
+        updateBrand();
+        applyFreqModeUI();
+        applyLanguage();
+        renderState();
+        renderRxLetterButtons();
+        renderLogList();
+        alert(t('import_success'));
+      } catch (err) { alert(t('import_error').replace('{e}', err.message)); }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+function clearAllLogs() {
+  if (!confirm(t('confirm_clear'))) return;
+  logs = [];
+  localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
+  renderState();
+  renderLogList();
+}
+
+// ---------------- Club database ----------------
+async function updateClubDatabase() {
+  const statusEl = document.getElementById('clubDbStatus');
+  const btn = document.getElementById('updateClubDbBtn');
+  statusEl.textContent = t('club_db_updating');
+  btn.disabled = true;
+  try {
+    const db = await fetchAllMembers();
+    clubDatabase = db;
+    localStorage.setItem(STORAGE_CLUB_DB, JSON.stringify(db));
+    statusEl.textContent = t('club_db_loaded').replace('{n}', Object.keys(db).length);
+  } catch (e) {
+    statusEl.textContent = t('club_db_error').replace('{e}', e.message || e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function fetchAllMembers() {
+  // Попытка https, затем http
+  const baseUrls = [
+    'https://qrp.ru/members/members.php?action=asearch&start=',
+    'http://qrp.ru/members/members.php?action=asearch&start='
+  ];
+  let baseUrl = null;
+  for (const u of baseUrls) {
+    try {
+      const test = await fetch(u + '0', { mode: 'cors' });
+      if (test.ok) { baseUrl = u; break; }
+    } catch (_) {}
+  }
+  if (!baseUrl) throw new Error('Не удалось подключиться к qrp.ru (CORS/сеть)');
+
+  const step = 50;
+  let start = 0;
+  let all = {};
+  let page = 1;
+  while (true) {
+    const url = baseUrl + start;
+    const resp = await fetch(url, { mode: 'cors' });
+    if (!resp.ok) break;
+    const html = await resp.text();
+    const parsed = parseMembersHTML(html);
+    if (Object.keys(parsed).length === 0) break;
+    Object.assign(all, parsed);
+    // Если на странице меньше 50 записей — это последняя
+    if (Object.keys(parsed).length < step) break;
+    start += step;
+    page++;
+    // Защита от бесконечного цикла
+    if (page > 20) break;
+  }
+  return all;
+}
+
+function parseMembersHTML(html) {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, 'text/html');
+  const rows = doc.querySelectorAll('table tr');
+  const result = {};
+
+  rows.forEach(row => {
+    const cells = row.querySelectorAll('td');
+    if (cells.length < 3) return;
+    const first = cells[0].textContent.trim();
+    const second = cells[1].textContent.trim();
+
+    // Пропускаем SK и ex-member
+    if (/SK/i.test(first) || /ex-member/i.test(first)) return;
+    // Пропускаем HONOR? Нет, HONOR — не исключение.
+
+    // Извлекаем номер: первое число в первой ячейке
+    const numMatch = first.match(/(\d+)/);
+    if (!numMatch) return;
+    const num = numMatch[1];
+
+    // Позывной: до " (ex." или до конца
+    let call = second.split(/\s*\(ex\./i)[0].trim().toUpperCase();
+    if (!call) return;
+    // Убираем возможные лишние символы
+    call = call.replace(/[^A-Z0-9/]/g, '');
+    if (!call) return;
+
+    result[call] = num;
+  });
+  return result;
+}
+
+init();
+</script>
+
+<!-- SW-BEGIN -->
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+</script>
+<!-- SW-END -->
+</body>
+</html>

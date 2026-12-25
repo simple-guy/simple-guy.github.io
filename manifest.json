@@ -1,0 +1,15 @@
+{
+  "name": "FROST — QRP Field Logger",
+  "short_name": "FROST",
+  "description": "Offline QRP field logger for FROST and Russian Field contests",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "lang": "ru",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
