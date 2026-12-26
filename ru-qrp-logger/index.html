@@ -7,11 +7,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>FROST — QRP Полевой Логгер</title>
-<!-- PWA-BEGIN -->
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
-<!-- PWA-END -->
 <style>
   :root {
     --bg: #0b0f17; --surface: #151c28; --surface-2: #1e2838; --border: #2c3a52;
@@ -170,7 +168,6 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     line-height: 1.4;
   }
-  /* Unified input height across types (fixes layout shift on time/number) */
   input, select {
     width: 100%; background: var(--bg); border: 1px solid var(--border);
     color: var(--text); border-radius: 10px;
@@ -184,12 +181,7 @@
     appearance: none;
   }
   input[type="time"], input[type="number"], input[type="tel"] {
-    height: 48px;
-    line-height: 46px;
-    padding: 0 12px;
-  }
-  input[type="time"]::-webkit-calendar-picker-indicator {
-    opacity: 0.7;
+    height: 48px; line-height: 46px; padding: 0 12px;
   }
   input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25); }
   input.call-input { font-size: 1.45rem; letter-spacing: 1px; text-transform: uppercase; line-height: normal; }
@@ -449,7 +441,7 @@
 </div>
 
 <script>
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 const STORAGE_LOG = 'frost_logs_v1';
 const STORAGE_CFG = 'frost_cfg_v1';
 const STORAGE_CLUB_DB = 'frost_club_db_v1';
@@ -511,7 +503,8 @@ const I18N = {
     clear_log: 'ОЧИСТИТЬ ВЕСЬ ЖУРНАЛ', freq_warning: '⚠️ Частота вне радиолюбительских диапазонов!',
     dupe_exact: '⛔ ПОВТОР! Уже было', dupe_new_combo: '✅ Новая комбинация букв! Были:',
     dupe_new: '✅ Новый корреспондент',
-    enter_call: 'Введите позывной корреспондента!', confirm_delete: 'Удалить эту связь?',
+    enter_call: 'Введите позывной корреспондента!', confirm_delete: 'Удалить последнюю связь?',
+    delete_only_last: 'Можно удалить только последнюю (самую новую) запись',
     confirm_clear: 'Точно удалить ВСЕ записи из журнала? Сначала сделайте экспорт!',
     cabrillo_copied: 'Cabrillo скопирован в буфер обмена', copy_failed: 'Не удалось скопировать',
     import_confirm: 'Импортировать {n} QSO? Текущий журнал будет заменён.',
@@ -559,7 +552,8 @@ const I18N = {
     clear_log: 'CLEAR ENTIRE LOG', freq_warning: '⚠️ Frequency outside amateur radio bands!',
     dupe_exact: '⛔ DUPE! Already worked', dupe_new_combo: '✅ New letter combination! Previous:',
     dupe_new: '✅ New correspondent',
-    enter_call: 'Enter the correspondent callsign!', confirm_delete: 'Delete this QSO?',
+    enter_call: 'Enter the correspondent callsign!', confirm_delete: 'Delete the newest QSO?',
+    delete_only_last: 'Only the newest entry can be deleted',
     confirm_clear: 'Really delete ALL log entries? Export first!',
     cabrillo_copied: 'Cabrillo copied to clipboard', copy_failed: 'Failed to copy',
     import_confirm: 'Import {n} QSO? Current log will be replaced.',
@@ -587,9 +581,7 @@ const I18N = {
 let logs = [];
 let cfg = {
   contestMode: 'FROST', call: '', cat: 'FIELD', num: 'NM', freqMode: 'BAND',
-  startUtc: '08:00', durHours: 3, temp: -10, qth: '', name: '', lang: 'ru',
-  letterProgress: { FROST: 0, FIELD: 0 },
-  qsoInLetter: { FROST: 0, FIELD: 0 }
+  startUtc: '08:00', durHours: 3, temp: -10, qth: '', name: '', lang: 'ru'
 };
 let clubDatabase = {};
 let currentBand = '40M';
@@ -614,6 +606,33 @@ function getRecommendedFreq(band, mode) {
 }
 function updateBrand() {
   document.getElementById('brandLogo').textContent = BRAND_TEXT[cfg.contestMode] || BRAND_TEXT.FROST;
+}
+
+// =============================================================================
+// Letter state — derived purely from log (no separate storage)
+// =============================================================================
+function getRelevantLogs() {
+  return logs.filter(q => (q.contestMode || 'FROST') === cfg.contestMode);
+}
+
+function getLetterState() {
+  if (cfg.cat === 'HOME') {
+    return { activeLetter: getStationaryLetter(), step: 0, inCycle: 0, isStationary: true };
+  }
+  const letters = getFieldLetters();
+  const relevantLogs = getRelevantLogs();
+  const count = relevantLogs.length;
+  const cycleSize = letters.length * 5;
+  return {
+    activeLetter: letters[Math.floor(count / 5) % letters.length],
+    step: count % 5,
+    inCycle: count % cycleSize,
+    isStationary: false
+  };
+}
+
+function getCurrentTxLetter() {
+  return getLetterState().activeLetter;
 }
 
 // ---------- Members DB ----------
@@ -726,9 +745,9 @@ function init() {
     const savedCfg = localStorage.getItem(STORAGE_CFG);
     if (savedCfg) {
       const parsed = JSON.parse(savedCfg);
-      cfg = { ...cfg, ...parsed };
-      cfg.letterProgress = { FROST: 0, FIELD: 0, ...(parsed.letterProgress || {}) };
-      cfg.qsoInLetter = { FROST: 0, FIELD: 0, ...(parsed.qsoInLetter || {}) };
+      // Ignore legacy letterProgress / qsoInLetter — letters now derived from log
+      const { letterProgress, qsoInLetter, ...rest } = parsed;
+      cfg = { ...cfg, ...rest };
     }
   } catch (e) {}
 
@@ -965,7 +984,6 @@ function onCfgCallInput() {
   const input = document.getElementById('cfgCall');
   const filtered = filterCallInput(input.value);
   if (input.value !== filtered) input.value = filtered;
-  // Same mechanism as QSO screen: always update num from DB lookup
   if (filtered) {
     const dbNum = lookupClubNumber(filtered);
     document.getElementById('cfgNum').value = dbNum || 'NM';
@@ -1108,12 +1126,6 @@ function validateFreqNow() {
   else warnEl.classList.remove('show');
 }
 
-function getCurrentTxLetter() {
-  if (cfg.cat === 'HOME') return getStationaryLetter();
-  const letters = getFieldLetters();
-  return letters[(cfg.letterProgress[cfg.contestMode] || 0) % letters.length];
-}
-
 function updateTxPreview() {
   const rst = document.getElementById('txRst').value.trim() || (currentMode === 'CW' ? '599' : '59');
   document.getElementById('txPreview').textContent = `${rst} ${cfg.num || 'NM'}/${getCurrentTxLetter()}`;
@@ -1121,15 +1133,18 @@ function updateTxPreview() {
 
 function renderLetterPills() {
   const container = document.getElementById('letterPills');
-  if (cfg.cat === 'HOME') { container.innerHTML = `<div class="pill active">${getStationaryLetter()}<span>∞</span></div>`; return; }
+  const state = getLetterState();
+  if (state.isStationary) {
+    container.innerHTML = `<div class="pill active">${state.activeLetter}<span>∞</span></div>`;
+    return;
+  }
   const letters = getFieldLetters();
-  const activeIdx = (cfg.letterProgress[cfg.contestMode] || 0) % letters.length;
-  const currentStepCount = cfg.qsoInLetter[cfg.contestMode] || 0;
+  const activeIdx = letters.indexOf(state.activeLetter);
   container.innerHTML = letters.map((l, idx) => {
     const isActive = idx === activeIdx;
     let sub = '0/5';
-    if (isActive) sub = `${currentStepCount}/5`;
-    else if (idx < activeIdx) sub = '5/5';
+    if (isActive) sub = `${state.step}/5`;
+    else if (idx * 5 < state.inCycle) sub = '5/5';
     return `<div class="pill ${isActive ? 'active' : ''}">${l}<span>${sub}</span></div>`;
   }).join('');
 }
@@ -1210,33 +1225,34 @@ function saveQso() {
   const rxRst = document.getElementById('rxRst').value.trim() || (currentMode === 'CW' ? '599' : '59');
   const txRst = document.getElementById('txRst').value.trim() || (currentMode === 'CW' ? '599' : '59');
   const rxNum = document.getElementById('rxNum').value.trim().toUpperCase() || 'NM';
-  const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10);
-  const timeStr = String(now.getUTCHours()).padStart(2, '0') + String(now.getUTCMinutes()).padStart(2, '0');
-  const txLetterBefore = getCurrentTxLetter();
   const freqToLog = cfg.freqMode === 'BAND' ? (BAND_START_FREQ[currentBand] || currentFreq) : currentFreq;
+  const txLetterBefore = getCurrentTxLetter();
 
   if (editingQsoId !== null) {
     const q = logs.find(x => x.id === editingQsoId);
-    if (q) Object.assign(q, { date: dateStr, time: timeStr, band: currentBand, freq: freqToLog, mode: currentMode, txRst, rxCall, rxRst, rxNum, rxLetter: currentRxLetter });
+    if (q) {
+      // IMPORTANT: do NOT touch date / time — preserve original QSO timestamp
+      Object.assign(q, {
+        band: currentBand,
+        freq: freqToLog,
+        mode: currentMode,
+        txRst, rxCall, rxRst, rxNum,
+        rxLetter: currentRxLetter
+      });
+    }
     editingQsoId = null;
     document.getElementById('saveBtn').textContent = t('save_qso');
     document.getElementById('cancelEditBtn').style.display = 'none';
   } else {
+    const now = new Date();
+    const dateStr = now.toISOString().slice(0, 10);
+    const timeStr = String(now.getUTCHours()).padStart(2, '0') + String(now.getUTCMinutes()).padStart(2, '0');
     logs.push({
       id: Date.now(), date: dateStr, time: timeStr, band: currentBand, freq: freqToLog,
       mode: currentMode, txCall: cfg.call || 'MYCALL', txRst, txNum: cfg.num || 'NM',
-      txLetter: txLetterBefore, rxCall, rxRst, rxNum, rxLetter: currentRxLetter, contestMode: cfg.contestMode
+      txLetter: txLetterBefore, rxCall, rxRst, rxNum, rxLetter: currentRxLetter,
+      contestMode: cfg.contestMode
     });
-    if (cfg.cat !== 'HOME') {
-      const mode = cfg.contestMode;
-      cfg.qsoInLetter[mode] = (cfg.qsoInLetter[mode] || 0) + 1;
-      if (cfg.qsoInLetter[mode] >= 5) {
-        cfg.qsoInLetter[mode] = 0;
-        cfg.letterProgress[mode] = (cfg.letterProgress[mode] + 1) % getFieldLetters().length;
-      }
-      localStorage.setItem(STORAGE_CFG, JSON.stringify(cfg));
-    }
   }
 
   localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
@@ -1244,9 +1260,10 @@ function saveQso() {
   document.getElementById('rxNum').value = '';
   document.getElementById('dupeStatus').textContent = '';
 
+  // Letter progression is derived from log — no separate state to maintain
   const txLetterAfter = getCurrentTxLetter();
   const alertBox = document.getElementById('letterChangeAlert');
-  if (cfg.cat === 'FIELD' && txLetterAfter !== txLetterBefore) {
+  if (cfg.cat === 'FIELD' && editingQsoId === null && txLetterAfter !== txLetterBefore) {
     document.getElementById('letterAlertText').textContent = t('letter_changed').replace('{call}', getContestCall());
     document.getElementById('alertLetter').textContent = txLetterAfter;
     alertBox.classList.add('show');
@@ -1316,6 +1333,12 @@ function detectGpsLocator() {
 }
 
 function deleteQso(id) {
+  // Only the newest (last) entry can be deleted
+  const lastLog = logs.length > 0 ? logs[logs.length - 1] : null;
+  if (!lastLog || lastLog.id !== id) {
+    alert(t('delete_only_last'));
+    return;
+  }
   if (!confirm(t('confirm_delete'))) return;
   logs = logs.filter(q => q.id !== id);
   localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
@@ -1346,10 +1369,13 @@ function renderLogList() {
   document.getElementById('statFrost').textContent = st.frostSets;
   const listEl = document.getElementById('qsoList');
   if (logs.length === 0) { listEl.innerHTML = `<div class="card" style="text-align:center;color:var(--text-muted)">${t('log_empty')}</div>`; return; }
+  const lastId = logs[logs.length - 1].id;
   listEl.innerHTML = [...logs].reverse().map((q, idx) => {
     const num = logs.length - idx;
     const modeTag = q.contestMode ? `[${q.contestMode}] ` : '';
-    return `<div class="qso-item"><div class="qso-main"><div class="qso-call">#${num} ${q.rxCall} ${modeTag}</div><div class="qso-meta">${q.date} ${q.time} UTC • ${q.band} (${q.freq} ${t('khz')}) ${q.mode}</div><div class="qso-exch">TX: ${q.txRst} ${q.txNum}/${q.txLetter} | RX: ${q.rxRst} ${q.rxNum}/${q.rxLetter}</div></div><div class="qso-actions"><button class="edit-btn" onclick="editQso(${q.id})">✎</button><button class="del-btn" onclick="deleteQso(${q.id})">✕</button></div></div>`;
+    const isLast = q.id === lastId;
+    const deleteBtn = isLast ? `<button class="del-btn" onclick="deleteQso(${q.id})">✕</button>` : '';
+    return `<div class="qso-item"><div class="qso-main"><div class="qso-call">#${num} ${q.rxCall} ${modeTag}</div><div class="qso-meta">${q.date} ${q.time} UTC • ${q.band} (${q.freq} ${t('khz')}) ${q.mode}</div><div class="qso-exch">TX: ${q.txRst} ${q.txNum}/${q.txLetter} | RX: ${q.rxRst} ${q.rxNum}/${q.rxLetter}</div></div><div class="qso-actions"><button class="edit-btn" onclick="editQso(${q.id})">✎</button>${deleteBtn}</div></div>`;
   }).join('');
 }
 
@@ -1435,9 +1461,8 @@ function importJson() {
         if (!confirm(t('import_confirm').replace('{n}', data.logs.length))) return;
         logs = data.logs;
         if (data.cfg) {
-          cfg = { ...cfg, ...data.cfg };
-          cfg.letterProgress = { FROST: 0, FIELD: 0, ...(data.cfg.letterProgress || {}) };
-          cfg.qsoInLetter = { FROST: 0, FIELD: 0, ...(data.cfg.qsoInLetter || {}) };
+          const { letterProgress, qsoInLetter, ...rest } = data.cfg;
+          cfg = { ...cfg, ...rest };
           if (cfg.cat === 'FIELD' && cfg.call && !cfg.call.endsWith('/P')) cfg.call += '/P';
           else if (cfg.cat === 'HOME') { while (cfg.call && cfg.call.endsWith('/P')) cfg.call = cfg.call.slice(0, -2); }
           document.getElementById('cfgContestMode').value = cfg.contestMode || 'FROST';
@@ -1472,6 +1497,7 @@ function clearAllLogs() {
   if (!confirm(t('confirm_clear'))) return;
   logs = [];
   localStorage.setItem(STORAGE_LOG, JSON.stringify(logs));
+  // Letters are derived from logs — they reset automatically
   renderState();
   renderLogList();
 }
@@ -1479,12 +1505,10 @@ function clearAllLogs() {
 init();
 </script>
 
-<!-- SW-BEGIN -->
 <script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {}); });
 }
 </script>
-<!-- SW-END -->
 </body>
 </html>

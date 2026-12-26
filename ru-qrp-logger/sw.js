@@ -1,9 +1,8 @@
-const CACHE_NAME = 'frost-v9';
+const CACHE_NAME = 'frost-v10';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(ASSETS)));
-  // Do NOT skipWaiting — wait for user action via banner
 });
 
 self.addEventListener('activate', e => {
@@ -14,9 +13,7 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
+  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('fetch', e => {
